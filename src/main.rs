@@ -22,7 +22,7 @@ fn main() {
     ))
     .unwrap();
 
-    let moves = board.generate_moves();
+    let moves = board.generate_pseudo_legal_moves();
 
     for m in moves {
         println!("{:#?}", m);
@@ -41,7 +41,7 @@ mod tests {
     fn test_starting_pos() {
         let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
-        let moves = board.generate_moves();
+        let moves = board.generate_pseudo_legal_moves();
 
         // Check if the number of generated moves is 20
         assert_eq!(moves.len(), 20, "The number of moves should be 20");
@@ -51,7 +51,7 @@ mod tests {
     fn test_knight_moves() {
         let fen = "N6N/8/6r1/N2N4/5N2/8/8/N6N w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
-        let moves = board.generate_moves();
+        let moves = board.generate_pseudo_legal_moves();
         assert_eq!(moves.len(), 26, "The number of knight moves should be 26");
     }
     #[test]
@@ -59,7 +59,7 @@ mod tests {
         let fen =
             "RPNNNNPR/PNNNNNNP/NNNNNNNN/NNNNNNNN/NNNNNNNN/NNNNNNNN/NNNNNNNN/RNNNNNNR w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
-        let moves = board.generate_moves();
+        let moves = board.generate_pseudo_legal_moves();
         for m in &moves {
             println!("{:#?}", m);
         }
@@ -70,7 +70,7 @@ mod tests {
     fn test_one_rook_moves() {
         let fen = "8/8/8/8/8/8/8/7R w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
-        let moves = board.generate_moves();
+        let moves = board.generate_pseudo_legal_moves();
         for m in &moves {
             println!("{:#?}", m);
         }
@@ -80,10 +80,98 @@ mod tests {
     fn test_rook_capture_moves() {
         let fen = "8/8/3n4/8/1n1R1n2/8/3n4/8 w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
-        let moves = board.generate_moves();
+        let moves = board.generate_pseudo_legal_moves();
         for m in &moves {
             println!("{:#?}", m);
         }
         assert_eq!(moves.len(), 8, "The number of rook moves should be 8");
+    }
+
+    #[test]
+    fn test_bishop_moves() {
+        let fen = "8/8/8/8/3B4/8/8/8 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 13, "The number of bishop moves should be 13");
+    }
+
+    #[test]
+    fn test_queen_moves() {
+        let fen = "8/8/8/8/3Q4/8/8/8 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 27, "The number of queen moves should be 27");
+    }
+
+    #[test]
+    fn test_king_moves() {
+        let fen = "8/8/8/8/3K4/8/8/8 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 8, "The number of king moves should be 8");
+    }
+
+    #[test]
+    fn test_king_moves_corner() {
+        // Also checks that the king does not wrap around the board files
+        let fen = "8/8/8/8/8/8/8/K7 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 3, "The number of king moves should be 3");
+    }
+
+    #[test]
+    fn test_castling_moves() {
+        let fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        for m in &moves {
+            println!("{:#?}", m);
+        }
+        assert_eq!(moves.len(), 26, "The number of moves should be 26");
+    }
+
+    #[test]
+    fn test_castling_no_rights() {
+        let fen = "r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 24, "The number of moves should be 24");
+    }
+
+    #[test]
+    fn test_en_passant() {
+        let fen = "8/8/8/3pP3/8/8/8/8 w - d6 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        for m in &moves {
+            println!("{:#?}", m);
+        }
+        assert_eq!(moves.len(), 2, "The number of moves should be 2");
+    }
+
+    #[test]
+    fn test_en_passant_black() {
+        let fen = "8/8/8/8/3pP3/8/8/8 b - e3 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 2, "The number of moves should be 2");
+    }
+
+    #[test]
+    fn test_pawn_capture_promotions() {
+        let fen = "n1n5/1P6/8/8/8/8/8/8 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 12, "The number of moves should be 12");
+    }
+
+    #[test]
+    fn test_pawn_on_last_rank_no_moves() {
+        // A black pawn on the first rank must not panic nor generate moves
+        let fen = "8/8/8/8/8/8/8/p7 b - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 0, "A pawn on the last rank should have no moves");
     }
 }

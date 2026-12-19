@@ -146,7 +146,9 @@ impl Board {
         })
     }
 
-    pub fn generate_moves(&self) -> Vec<Move> {
+    // Generates pseudo-legal moves: moves leaving the king in check are
+    // not filtered out
+    pub fn generate_pseudo_legal_moves(&self) -> Vec<Move> {
         let mut moves: Vec<Move> = Vec::new();
 
         // Loop over pieces (TODO: Optimize this !)
@@ -224,7 +226,7 @@ fn square_from_algebric(algebric: &String) -> Result<i32, &'static str> {
         return Err("Algebric notation does not contain 2 characters");
     }
 
-    let mut square: i32;
+    let square: i32;
     let values: Vec<char> = algebric.chars().collect();
     let file = values[0].to_digit(18);
 
@@ -240,7 +242,8 @@ fn square_from_algebric(algebric: &String) -> Result<i32, &'static str> {
     let rank = values[1].to_digit(10);
 
     match rank {
-        None => Err("Rank falue is invalid"),
-        Some(r) => Ok(((r * 8) as i32) + square),
+        // Ranks are 1-indexed in algebraic notation, 0-indexed on the board
+        Some(r) if r >= 1 && r <= 8 => Ok((((r - 1) * 8) as i32) + square),
+        _ => Err("Rank falue is invalid"),
     }
 }
