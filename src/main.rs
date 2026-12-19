@@ -19,6 +19,94 @@ fn perft(board: &Board, depth: u32) -> u64 {
         .sum()
 }
 
+// Statistics about the moves at the leaf depth of the move tree,
+// matching the columns of the Chess Programming Wiki perft tables:
+// captures include en passant captures, and checks include discovery
+// checks, double checks and checkmates
+#[derive(Default, Debug, PartialEq)]
+struct PerftStats {
+    nodes: u64,
+    captures: u64,
+    en_passant: u64,
+    castles: u64,
+    promotions: u64,
+    checks: u64,
+    discovery_checks: u64,
+    double_checks: u64,
+    checkmates: u64,
+}
+
+impl PerftStats {
+    fn add(&mut self, other: &PerftStats) {
+        self.nodes += other.nodes;
+        self.captures += other.captures;
+        self.en_passant += other.en_passant;
+        self.castles += other.castles;
+        self.promotions += other.promotions;
+        self.checks += other.checks;
+        self.discovery_checks += other.discovery_checks;
+        self.double_checks += other.double_checks;
+        self.checkmates += other.checkmates;
+    }
+}
+
+fn perft_stats(board: &Board, depth: u32) -> PerftStats {
+    if depth == 0 {
+        return PerftStats {
+            nodes: 1,
+            ..Default::default()
+        };
+    }
+
+    let moves = board.generate_legal_moves();
+
+    if depth == 1 {
+        let mut stats = PerftStats::default();
+        for m in &moves {
+            stats.nodes += 1;
+            if board.is_capture(m) {
+                stats.captures += 1;
+            }
+            if board.is_en_passant(m) {
+                stats.en_passant += 1;
+            }
+            if board.is_castling(m) {
+                stats.castles += 1;
+            }
+            if m.promotion().is_some() {
+                stats.promotions += 1;
+            }
+
+            // Check statistics on the resulting board
+            let new_board = board.make_move(m);
+            let king_square = new_board.king_square(new_board.turn());
+            let attackers = new_board.attackers_to(king_square, board.turn());
+            if !attackers.is_empty() {
+                stats.checks += 1;
+                // A discovery check is delivered by a piece other than
+                // the one that moved
+                if !attackers.contains(&m.target()) {
+                    stats.discovery_checks += 1;
+                }
+                if attackers.len() >= 2 {
+                    stats.double_checks += 1;
+                }
+                if new_board.generate_legal_moves().is_empty() {
+                    stats.checkmates += 1;
+                }
+            }
+        }
+        return stats;
+    }
+
+    let mut total = PerftStats::default();
+    for m in &moves {
+        let child = perft_stats(&board.make_move(m), depth - 1);
+        total.add(&child);
+    }
+    total
+}
+
 fn main() {
     // let board: Board = Board::new();
     let board = Board::from_fen(&String::from(
@@ -50,6 +138,12 @@ fn main() {
 
     println!("{} legal moves", board.generate_legal_moves().len());
     println!("perft(3): {}", perft(&board, 3));
+
+    let stats = perft_stats(&board, 3);
+    println!(
+        "perft(3) stats: {} nodes, {} captures, {} checks, {} checkmates",
+        stats.nodes, stats.captures, stats.checks, stats.checkmates
+    );
 
     // Play the first generated move and show the resulting position
     let new_board = board.make_move(&moves[0]);
@@ -953,10 +1047,263 @@ mod tests {
     #[test]
     #[ignore] // takes a few seconds, run with: cargo test -- --ignored
     fn test_perft_starting_pos_depth_5() {
-        let board = Board::from_fen(&String::from(
-            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(perft(&board, 5), 4865609);
+        // Stats from the wiki table, whose counting conventions were
+        // calibrated against it (see the stats tests above)
+        check_stats(
+            fen,
+            5,
+            PerftStats {
+                nodes: 4865609,
+                captures: 82719,
+                en_passant: 258,
+                checks: 27351,
+                discovery_checks: 6,
+                checkmates: 347,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    #[ignore] // slow, run with: cargo test --release -- --ignored
+    fn test_perft_deep() {
+        // Kiwipete depth 4, from the wiki table
+        check_stats(
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            4,
+            PerftStats {
+                nodes: 4085603,
+                captures: 757163,
+                en_passant: 1929,
+                castles: 128013,
+                promotions: 15172,
+                checks: 25523,
+                discovery_checks: 42,
+                double_checks: 6,
+                checkmates: 43,
+            },
+        );
+        // Position 3 depth 5, cross-checked against python-chess
+        check_stats(
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            5,
+            PerftStats {
+                nodes: 674624,
+                captures: 52051,
+                en_passant: 1165,
+                checks: 52950,
+                discovery_checks: 1292,
+                double_checks: 3,
+                ..Default::default()
+            },
+        );
+        // Position 4 depth 4; the discovery check count is cross-checked
+        // against python-chess (the wiki table has no such column here)
+        check_stats(
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+            4,
+            PerftStats {
+                nodes: 422333,
+                captures: 131393,
+                castles: 7795,
+                promotions: 60032,
+                checks: 15492,
+                discovery_checks: 19,
+                checkmates: 5,
+                ..Default::default()
+            },
+        );
+        // Nodes only, cross-checked against python-chess
+        let pos5 = Board::from_fen(&String::from(
+            "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
         ))
         .unwrap();
-        assert_eq!(perft(&board, 5), 4865609);
+        assert_eq!(perft(&pos5, 4), 2103487);
+        let pos6 = Board::from_fen(&String::from(
+            "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+        ))
+        .unwrap();
+        assert_eq!(perft(&pos6, 4), 3894594);
+    }
+
+    // ---- Perft statistics ----
+    // All expected values come from the Chess Programming Wiki perft
+    // results tables, cross-checked against an independent python-chess
+    // computation. Captures include en passant captures, and checks
+    // include discovery checks, double checks and checkmates.
+
+    fn check_stats(fen: &str, depth: u32, expected: PerftStats) {
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(
+            perft_stats(&board, depth),
+            expected,
+            "perft stats mismatch for {} at depth {}",
+            fen,
+            depth
+        );
+    }
+
+    #[test]
+    fn test_perft_stats_starting_pos() {
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        check_stats(
+            fen,
+            3,
+            PerftStats {
+                nodes: 8902,
+                captures: 34,
+                checks: 12,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            4,
+            PerftStats {
+                nodes: 197281,
+                captures: 1576,
+                checks: 469,
+                checkmates: 8,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_perft_stats_kiwipete() {
+        let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        check_stats(
+            fen,
+            1,
+            PerftStats {
+                nodes: 48,
+                captures: 8,
+                castles: 2,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            2,
+            PerftStats {
+                nodes: 2039,
+                captures: 351,
+                en_passant: 1,
+                castles: 91,
+                checks: 3,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            3,
+            PerftStats {
+                nodes: 97862,
+                captures: 17102,
+                en_passant: 45,
+                castles: 3162,
+                checks: 993,
+                checkmates: 1,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_perft_stats_position_3() {
+        let fen = "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1";
+        check_stats(
+            fen,
+            1,
+            PerftStats {
+                nodes: 14,
+                captures: 1,
+                checks: 2,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            2,
+            PerftStats {
+                nodes: 191,
+                captures: 14,
+                checks: 10,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            3,
+            PerftStats {
+                nodes: 2812,
+                captures: 209,
+                en_passant: 2,
+                checks: 267,
+                discovery_checks: 3,
+                ..Default::default()
+            },
+        );
+        check_stats(
+            fen,
+            4,
+            PerftStats {
+                nodes: 43238,
+                captures: 3348,
+                en_passant: 123,
+                checks: 1680,
+                discovery_checks: 106,
+                checkmates: 17,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_perft_stats_position_4() {
+        let fen = "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1";
+        check_stats(
+            fen,
+            2,
+            PerftStats {
+                nodes: 264,
+                captures: 87,
+                castles: 6,
+                promotions: 48,
+                checks: 10,
+                ..Default::default()
+            },
+        );
+        // The wiki table for this position has no discovery/double check
+        // columns; those values are cross-checked against python-chess
+        check_stats(
+            fen,
+            3,
+            PerftStats {
+                nodes: 9467,
+                captures: 1021,
+                en_passant: 4,
+                promotions: 120,
+                checks: 38,
+                discovery_checks: 2,
+                checkmates: 22,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_perft_position_6() {
+        // An alternative perft position given by Steven Edwards
+        let board = Board::from_fen(&String::from(
+            "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 46);
+        assert_eq!(perft(&board, 2), 2079);
+        assert_eq!(perft(&board, 3), 89890);
     }
 }

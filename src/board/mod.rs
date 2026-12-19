@@ -196,9 +196,7 @@ impl Board {
     // Check whether a pseudo-legal move is legal, i.e. does not leave
     // the king in check
     fn is_legal_move(&self, m: &Move) -> bool {
-        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
-
-        if piece.kind == Kind::King && (m.target() - m.start()).abs() == 2 {
+        if self.is_castling(m) {
             // Castling: the king may not be in check, nor pass through
             // an attacked square. The destination square is checked on
             // the resulting board, like for any other move.
@@ -213,6 +211,11 @@ impl Board {
         let new_board = self.make_move(m);
         let king_square = new_board.king_square(self.turn);
         !new_board.is_square_attacked(king_square, self.turn.opposite())
+    }
+
+    // The color of the side to move
+    pub fn turn(&self) -> Color {
+        self.turn
     }
 
     // Find the square of the king of the given color
@@ -314,6 +317,15 @@ impl Board {
     // Walk along a ray from `square` and check whether the first piece
     // encountered is an attacker of the given color and kind
     fn ray_attacked(&self, square: i32, step: i32, by_color: Color, kinds: &[Kind]) -> bool {
+        match self.first_piece_on_ray(square, step) {
+            Some((_, p)) => p.color == by_color && kinds.contains(&p.kind),
+            None => false,
+        }
+    }
+
+    // Walk along a ray from `square` and return the first piece
+    // encountered, if any
+    fn first_piece_on_ray(&self, square: i32, step: i32) -> Option<(i32, Piece)> {
         let mut target = square + step;
         let mut previous_file = square % 8;
 
@@ -327,12 +339,118 @@ impl Board {
             previous_file = target % 8;
 
             if let Some(p) = self.pieces[target as usize] {
-                return p.color == by_color && kinds.contains(&p.kind);
+                return Some((target, p));
             }
             target += step;
         }
 
-        false
+        None
+    }
+
+    // List the squares of the pieces of the given color that attack a square
+    pub fn attackers_to(&self, square: i32, by_color: Color) -> Vec<i32> {
+        let mut attackers = Vec::new();
+        let file = square % 8;
+        let rank = square / 8;
+
+        // Pawn attacks
+        let pawn_rank = if by_color == Color::White {
+            rank - 1
+        } else {
+            rank + 1
+        };
+        if pawn_rank >= 0 && pawn_rank < 8 {
+            for pawn_file in [file - 1, file + 1] {
+                if pawn_file >= 0 && pawn_file < 8 {
+                    let s = pawn_rank * 8 + pawn_file;
+                    if let Some(p) = self.pieces[s as usize] {
+                        if p.color == by_color && p.kind == Kind::Pawn {
+                            attackers.push(s);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Knight attacks
+        for (df, dr) in [
+            (1, 2),
+            (2, 1),
+            (2, -1),
+            (1, -2),
+            (-1, -2),
+            (-2, -1),
+            (-2, 1),
+            (-1, 2),
+        ] {
+            let f = file + df;
+            let r = rank + dr;
+            if f >= 0 && f < 8 && r >= 0 && r < 8 {
+                let s = r * 8 + f;
+                if let Some(p) = self.pieces[s as usize] {
+                    if p.color == by_color && p.kind == Kind::Knight {
+                        attackers.push(s);
+                    }
+                }
+            }
+        }
+
+        // King attacks
+        for df in [-1, 0, 1] {
+            for dr in [-1, 0, 1] {
+                if df == 0 && dr == 0 {
+                    continue;
+                }
+                let f = file + df;
+                let r = rank + dr;
+                if f >= 0 && f < 8 && r >= 0 && r < 8 {
+                    let s = r * 8 + f;
+                    if let Some(p) = self.pieces[s as usize] {
+                        if p.color == by_color && p.kind == Kind::King {
+                            attackers.push(s);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sliding attacks: at most one attacker per ray
+        for step in [8, -8, 1, -1] {
+            if let Some((s, p)) = self.first_piece_on_ray(square, step) {
+                if p.color == by_color && (p.kind == Kind::Rook || p.kind == Kind::Queen) {
+                    attackers.push(s);
+                }
+            }
+        }
+        for step in [9, -9, 7, -7] {
+            if let Some((s, p)) = self.first_piece_on_ray(square, step) {
+                if p.color == by_color && (p.kind == Kind::Bishop || p.kind == Kind::Queen) {
+                    attackers.push(s);
+                }
+            }
+        }
+
+        attackers
+    }
+
+    // Check whether a move is an en passant capture: a pawn moving
+    // diagonally to an empty square
+    pub fn is_en_passant(&self, m: &Move) -> bool {
+        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
+        piece.kind == Kind::Pawn
+            && self.pieces[m.target() as usize].is_none()
+            && (m.start() % 8) != (m.target() % 8)
+    }
+
+    // Check whether a move captures a piece, including en passant captures
+    pub fn is_capture(&self, m: &Move) -> bool {
+        self.pieces[m.target() as usize].is_some() || self.is_en_passant(m)
+    }
+
+    // Check whether a move is a castling move: the king moving two squares
+    pub fn is_castling(&self, m: &Move) -> bool {
+        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
+        piece.kind == Kind::King && (m.target() - m.start()).abs() == 2
     }
 
     // Return a new board with the move applied, leaving this board
@@ -347,9 +465,8 @@ impl Board {
         let captured_piece = board.pieces[target as usize];
 
         let is_pawn = piece.kind == Kind::Pawn;
-        let is_castle = piece.kind == Kind::King && (target - start).abs() == 2;
-        // A pawn moving diagonally to an empty square is an en passant capture
-        let is_en_passant = is_pawn && captured_piece.is_none() && (start % 8) != (target % 8);
+        let is_castle = self.is_castling(m);
+        let is_en_passant = self.is_en_passant(m);
         let is_double_push = is_pawn && (target - start).abs() == 16;
         let is_capture = captured_piece.is_some() || is_en_passant;
 
