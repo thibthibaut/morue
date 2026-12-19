@@ -157,6 +157,10 @@ fn main() {
 mod tests {
     use super::*; // Import everything from the outer module
 
+    // Tests calling generate_pseudo_legal_moves assert pseudo-legal move
+    // counts (king safety not filtered); tests calling generate_legal_moves
+    // assert fully legal counts
+
     #[test]
     fn test_starting_pos() {
         let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -180,10 +184,8 @@ mod tests {
             "RPNNNNPR/PNNNNNNP/NNNNNNNN/NNNNNNNN/NNNNNNNN/NNNNNNNN/NNNNNNNN/RNNNNNNR w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
         let moves = board.generate_pseudo_legal_moves();
-        for m in &moves {
-            println!("{:#?}", m);
-        }
-        assert_eq!(moves.len(), 0, "The number of rook moves should be 0");
+        // Every piece is surrounded by own pieces: no moves at all
+        assert_eq!(moves.len(), 0, "No moves should be generated");
     }
 
     #[test]
@@ -191,9 +193,6 @@ mod tests {
         let fen = "8/8/8/8/8/8/8/7R w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
         let moves = board.generate_pseudo_legal_moves();
-        for m in &moves {
-            println!("{:#?}", m);
-        }
         assert_eq!(moves.len(), 14, "The number of rook moves should be 14");
     }
     #[test]
@@ -201,9 +200,6 @@ mod tests {
         let fen = "8/8/3n4/8/1n1R1n2/8/3n4/8 w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
         let moves = board.generate_pseudo_legal_moves();
-        for m in &moves {
-            println!("{:#?}", m);
-        }
         assert_eq!(moves.len(), 8, "The number of rook moves should be 8");
     }
 
@@ -245,9 +241,6 @@ mod tests {
         let fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
         let moves = board.generate_pseudo_legal_moves();
-        for m in &moves {
-            println!("{:#?}", m);
-        }
         assert_eq!(moves.len(), 26, "The number of moves should be 26");
     }
 
@@ -264,9 +257,6 @@ mod tests {
         let fen = "8/8/8/3pP3/8/8/8/8 w - d6 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
         let moves = board.generate_pseudo_legal_moves();
-        for m in &moves {
-            println!("{:#?}", m);
-        }
         assert_eq!(moves.len(), 2, "The number of moves should be 2");
     }
 
@@ -573,6 +563,7 @@ mod tests {
     // pseudo-legal moves for the mirrored position.
     fn mirror_fen(fen: &str) -> String {
         let parts: Vec<&str> = fen.split(' ').collect();
+        assert_eq!(parts.len(), 6, "Invalid FEN: {}", fen);
 
         let pieces = parts[0]
             .split('/')
@@ -640,7 +631,12 @@ mod tests {
             .generate_pseudo_legal_moves()
             .into_iter()
             .find(|m| m.start() == start && m.target() == target && m.promotion() == promotion)
-            .expect("Move not found in the generated moves")
+            .unwrap_or_else(|| {
+                panic!(
+                    "Move {} -> {} (promotion {:?}) not found in the generated moves",
+                    start, target, promotion
+                )
+            })
     }
 
     #[test]
@@ -813,8 +809,61 @@ mod tests {
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen))); // c7c8q
         assert_eq!(queen.to_fen(), "2Q5/8/8/8/8/8/8/k6K b - - 0 1");
 
+        let rook = board.make_move(&find_move(&board, 50, 58, Some(Kind::Rook))); // c7c8r
+        assert_eq!(rook.to_fen(), "2R5/8/8/8/8/8/8/k6K b - - 0 1");
+
+        let bishop = board.make_move(&find_move(&board, 50, 58, Some(Kind::Bishop))); // c7c8b
+        assert_eq!(bishop.to_fen(), "2B5/8/8/8/8/8/8/k6K b - - 0 1");
+
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight))); // c7c8n
         assert_eq!(knight.to_fen(), "2N5/8/8/8/8/8/8/k6K b - - 0 1");
+    }
+
+    #[test]
+    fn test_make_move_castling_long_white() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 4, 2, None)); // e1c1
+
+        // The rook moves from a1 to d1 and white loses both castling rights
+        assert_eq!(board.to_fen(), "r3k2r/8/8/8/8/8/8/2KR3R b kq - 1 1");
+    }
+
+    #[test]
+    fn test_make_move_castling_short_black() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 60, 62, None)); // e8g8
+
+        // The rook moves from h8 to f8 and black loses both castling rights
+        assert_eq!(board.to_fen(), "r4rk1/8/8/8/8/8/8/R3K2R w KQ - 1 2");
+    }
+
+    #[test]
+    fn test_make_move_capture_resets_halfmove_clock() {
+        // A capture resets the halfmove clock even when it is not zero
+        let board =
+            Board::from_fen(&String::from("4k3/8/8/3p4/4P3/8/8/4K3 w - - 5 12")).unwrap();
+        let board = board.make_move(&find_move(&board, 28, 35, None)); // e4d5
+
+        assert_eq!(board.to_fen(), "4k3/8/8/3P4/8/8/8/4K3 b - - 0 12");
+    }
+
+    #[test]
+    fn test_make_move_non_rook_on_corner_keeps_rights() {
+        // Only rooks and kings affect castling rights: a knight leaving
+        // a1 keeps them
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/8/N3K2R w KQ - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 0, 10, None)); // a1c2
+
+        assert_eq!(board.to_fen(), "4k3/8/8/8/8/8/2N5/4K2R b KQ - 1 1");
+    }
+
+    #[test]
+    fn test_make_move_rook_captured_by_non_rook() {
+        // A bishop capturing the rook on a8 clears black's long side right
+        let board = Board::from_fen(&String::from("r3k3/1B6/8/8/8/8/8/4K3 w q - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 49, 56, None)); // b7a8
+
+        assert_eq!(board.to_fen(), "B3k3/8/8/8/8/8/8/4K3 b - - 0 1");
     }
 
     // ---- Legal move generation ----
@@ -937,7 +986,7 @@ mod tests {
         assert!(board.is_square_attacked(20, Color::White)); // e3, by the d2 and f2 pawns
         assert!(!board.is_square_attacked(20, Color::Black));
         assert!(!board.is_square_attacked(28, Color::White)); // e4
-        assert!(board.is_square_attacked(21, Color::White)); // f3, by the g1 knight and e2 pawn
+        assert!(board.is_square_attacked(21, Color::White)); // f3, by the g1 knight and the e2 and g2 pawns
 
         // Knight attacks and king attacks
         let board = Board::from_fen(&String::from("4k3/8/8/8/3N4/8/8/4K3 w - - 0 1")).unwrap();
@@ -1045,7 +1094,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // takes a few seconds, run with: cargo test -- --ignored
+    #[ignore] // slow in debug mode, see the note below on running deep tests
     fn test_perft_starting_pos_depth_5() {
         let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
         let board = Board::from_fen(&String::from(fen)).unwrap();
@@ -1067,10 +1116,13 @@ mod tests {
         );
     }
 
+    // Deep tests are slow in debug mode (tens of seconds); run them with:
+    // cargo test -- --ignored (add --release for speed)
+
     #[test]
-    #[ignore] // slow, run with: cargo test --release -- --ignored
-    fn test_perft_deep() {
-        // Kiwipete depth 4, from the wiki table
+    #[ignore]
+    fn test_perft_kiwipete_depth_4() {
+        // From the wiki table
         check_stats(
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
             4,
@@ -1086,7 +1138,12 @@ mod tests {
                 checkmates: 43,
             },
         );
-        // Position 3 depth 5, cross-checked against python-chess
+    }
+
+    #[test]
+    #[ignore]
+    fn test_perft_position_3_depth_5() {
+        // Cross-checked against python-chess
         check_stats(
             "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
             5,
@@ -1100,8 +1157,13 @@ mod tests {
                 ..Default::default()
             },
         );
-        // Position 4 depth 4; the discovery check count is cross-checked
-        // against python-chess (the wiki table has no such column here)
+    }
+
+    #[test]
+    #[ignore]
+    fn test_perft_position_4_depth_4() {
+        // The discovery check count is cross-checked against python-chess
+        // (the wiki table has no such column here)
         check_stats(
             "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
             4,
@@ -1116,17 +1178,28 @@ mod tests {
                 ..Default::default()
             },
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn test_perft_position_5_depth_4() {
         // Nodes only, cross-checked against python-chess
-        let pos5 = Board::from_fen(&String::from(
+        let board = Board::from_fen(&String::from(
             "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
         ))
         .unwrap();
-        assert_eq!(perft(&pos5, 4), 2103487);
-        let pos6 = Board::from_fen(&String::from(
+        assert_eq!(perft(&board, 4), 2103487);
+    }
+
+    #[test]
+    #[ignore]
+    fn test_perft_position_6_depth_4() {
+        // Nodes only, cross-checked against python-chess
+        let board = Board::from_fen(&String::from(
             "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
         ))
         .unwrap();
-        assert_eq!(perft(&pos6, 4), 3894594);
+        assert_eq!(perft(&board, 4), 3894594);
     }
 
     // ---- Perft statistics ----
@@ -1305,5 +1378,187 @@ mod tests {
         assert_eq!(perft(&board, 1), 46);
         assert_eq!(perft(&board, 2), 2079);
         assert_eq!(perft(&board, 3), 89890);
+    }
+
+    // ---- Attack detection, en passant validation, FEN parsing ----
+
+    #[test]
+    fn test_attackers_to() {
+        // attackers_to and is_square_attacked must agree everywhere:
+        // attackers_to is the single implementation of attack detection
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(&String::from(fen)).unwrap();
+            for square in 0..64 {
+                for color in [Color::White, Color::Black] {
+                    assert_eq!(
+                        board.attackers_to(square, color).is_empty(),
+                        !board.is_square_attacked(square, color),
+                        "attackers_to/is_square_attacked disagree on {} square {} {:?}",
+                        fen,
+                        square,
+                        color
+                    );
+                }
+            }
+        }
+
+        // Hand-computed attacker sets
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        let mut attackers = board.attackers_to(20, Color::White); // e3
+        attackers.sort();
+        assert_eq!(attackers, vec![11, 13]); // the d2 and f2 pawns
+
+        // Double check: two rooks attack the king on e1
+        let board = Board::from_fen(&String::from("k3r3/8/8/8/8/8/8/R2rK2R w KQ - 0 1")).unwrap();
+        let mut attackers = board.attackers_to(4, Color::Black); // e1
+        attackers.sort();
+        assert_eq!(attackers, vec![3, 60]); // the d1 and e8 rooks
+    }
+
+    #[test]
+    fn test_attack_boundaries() {
+        // Pawn attack lookups at the board edges must not panic nor wrap
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/P7/4K3 w - - 0 1")).unwrap();
+        assert!(!board.is_square_attacked(0, Color::White)); // a1, rank 0 boundary
+        assert!(!board.is_square_attacked(63, Color::Black)); // h8, rank 7 boundary
+        assert!(board.attackers_to(0, Color::White).is_empty());
+        assert!(board.attackers_to(63, Color::Black).is_empty());
+    }
+
+    #[test]
+    fn test_en_passant_validation() {
+        // A real en passant capture is accepted
+        let board =
+            Board::from_fen(&String::from("8/8/8/3pP3/8/8/8/K6k w - d6 0 1")).unwrap();
+        assert!(board.is_en_passant(&Move::new(36, 43))); // e5d6
+
+        // No pawn behind the en passant square: no phantom capture
+        let board =
+            Board::from_fen(&String::from("4k3/8/8/4P3/8/8/8/4K3 w - d6 0 1")).unwrap();
+        assert!(!board.is_en_passant(&Move::new(36, 43)));
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 6); // push + 5 king moves
+
+        // A rook (not a pawn) behind the en passant square: still no capture
+        let board =
+            Board::from_fen(&String::from("4k3/8/8/3rP3/8/8/8/4K3 w - d6 0 1")).unwrap();
+        assert!(!board.is_en_passant(&Move::new(36, 43)));
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 6);
+
+        // No en passant square set: a diagonal move to an empty square
+        // is not an en passant capture
+        let board =
+            Board::from_fen(&String::from("4k3/8/8/3pP3/8/8/8/K6k w - - 0 1")).unwrap();
+        assert!(!board.is_en_passant(&Move::new(36, 43)));
+    }
+
+    #[test]
+    fn test_king_square() {
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(board.king_square(Color::White), 4); // e1
+        assert_eq!(board.king_square(Color::Black), 60); // e8
+    }
+
+    #[test]
+    fn test_from_fen_invalid() {
+        let invalid = [
+            "8/8/8/8/8/8/8/8 w - - 0", // 5 fields
+            "8/8/8/8/8/8/8/8 w - - 0 1 extra", // 7 fields
+            "8/8/8/8/8/8/8 w - - 0 1", // 7 ranks
+            "8/8/8/8/8/8/8/8 x - - 0 1", // bad active color
+            "8/8/8/8/8/8/8/8 w X - 0 1", // bad castling rights
+            "8/8/8/8/8/8/8/8 w - zz 0 1", // bad en passant square
+            "8/8/8/8/8/8/8/8 w - - x 1", // bad halfmove clock
+            "8/8/8/8/8/8/8/8 w - - 0 x", // bad fullmove number
+            "9/8/8/8/8/8/8/8 w - - 0 1", // digit 9
+            "0/8/8/8/8/8/8/8 w - - 0 1", // digit 0
+            "x7/8/8/8/8/8/8/8 w - - 0 1", // invalid piece character
+            "PPPPPPPPP/8/8/8/8/8/8/8 w - - 0 1", // overfull rank
+            "PPP/8/8/8/8/8/8/8 w - - 0 1", // underfull rank
+        ];
+        for fen in invalid {
+            assert!(
+                Board::from_fen(fen).is_err(),
+                "Expected Err for invalid FEN: {}",
+                fen
+            );
+        }
+    }
+
+    // Mirror a position horizontally (file a <-> h), swapping the
+    // castling sides. Castling itself is anchored to fixed files, so
+    // only positions without castling rights are symmetric under this
+    // transform
+    fn mirror_fen_horizontal(fen: &str) -> String {
+        let parts: Vec<&str> = fen.split(' ').collect();
+        assert_eq!(parts.len(), 6, "Invalid FEN: {}", fen);
+
+        let pieces = parts[0]
+            .split('/')
+            .map(|rank| rank.chars().rev().collect::<String>())
+            .collect::<Vec<String>>()
+            .join("/");
+
+        let castling = parts[2]
+            .chars()
+            .map(|c| match c {
+                'K' => 'Q',
+                'Q' => 'K',
+                'k' => 'q',
+                'q' => 'k',
+                other => other,
+            })
+            .collect::<String>();
+
+        let en_passant = if parts[3] == "-" {
+            String::from("-")
+        } else {
+            let file = parts[3].chars().next().unwrap();
+            let mirrored_file = (b'h' - (file as u8 - b'a')) as char;
+            format!("{}{}", mirrored_file, &parts[3][1..])
+        };
+
+        format!(
+            "{} {} {} {} {} {}",
+            pieces, parts[1], castling, en_passant, parts[4], parts[5]
+        )
+    }
+
+    #[test]
+    fn test_horizontal_mirror_symmetry() {
+        let fens = [
+            "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+            "1n6/2P5/8/8/8/8/8/k6K w - - 0 1",
+        ];
+
+        for fen in fens {
+            let board = Board::from_fen(&String::from(fen)).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen_horizontal(fen)).unwrap();
+            assert_eq!(
+                board.generate_pseudo_legal_moves().len(),
+                mirrored.generate_pseudo_legal_moves().len(),
+                "The horizontally mirrored position should generate the same moves: {}",
+                fen
+            );
+            assert_eq!(
+                board.generate_legal_moves().len(),
+                mirrored.generate_legal_moves().len(),
+                "The horizontally mirrored position should generate the same legal moves: {}",
+                fen
+            );
+        }
     }
 }

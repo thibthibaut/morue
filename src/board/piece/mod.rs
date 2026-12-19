@@ -37,7 +37,8 @@ impl Color {
     }
 }
 
-pub fn generate_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
+// Generate the pseudo-legal moves of a single piece
+pub fn generate_piece_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
     match p.kind {
         Kind::Pawn => generate_pawn_moves(p, square, board, moves),
         Kind::Knight => generate_knight_moves(p, square, board, moves),
@@ -76,7 +77,7 @@ fn generate_pawn_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
 
     // Handle captures
     // Captures are +-1 from the square in front of us
-    let opposite_color = board.turn.opposite();
+    let opposite_color = p.color.opposite();
     let file = square % 8;
 
     for capture_square in [target_square - 1, target_square + 1] {
@@ -93,10 +94,14 @@ fn generate_pawn_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
             if target_piece.color == opposite_color {
                 push_pawn_move(moves, square, capture_square, rank, promotion_rank);
             }
-        } else if board.en_passant == Some(capture_square) {
-            // The square is empty but is the en passant target square:
-            // we can capture the pawn that just moved two squares
-            moves.push(Move::new(square, capture_square));
+        } else {
+            // An empty capture square can still be an en passant capture;
+            // is_en_passant validates the en passant square and the
+            // captured pawn behind it
+            let m = Move::new(square, capture_square);
+            if board.is_en_passant(&m) {
+                moves.push(m);
+            }
         }
     }
     // End capture handling

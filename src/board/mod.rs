@@ -3,7 +3,7 @@ mod piece;
 
 pub use moves::Move;
 pub use piece::{Color, Kind, Piece};
-use piece::{generate_moves, make_piece};
+use piece::{generate_piece_moves, make_piece};
 
 #[derive(Clone)]
 struct CastlingRights {
@@ -61,18 +61,17 @@ impl Board {
     //     return board;
     // }
 
-    // TODO: Why not using From::String implementation to use casting
-    pub fn from_fen(fen_string: &String) -> Result<Self, &'static str> {
+    pub fn from_fen(fen_string: &str) -> Result<Self, &'static str> {
         let splits: Vec<&str> = fen_string.split(' ').collect();
 
         if splits.len() != 6 {
-            return Err("Invalid FEN string");
+            return Err("Invalid FEN string: expected 6 fields");
         }
 
         let ranks: Vec<&str> = splits[0].split('/').collect();
 
         if ranks.len() != 8 {
-            return Err("Invalid FEN string");
+            return Err("Invalid FEN string: expected 8 ranks");
         }
 
         let mut pieces = [None; 64];
@@ -95,13 +94,24 @@ impl Board {
                     'K' => make_piece(Color::White, Kind::King),
                     'Q' => make_piece(Color::White, Kind::Queen),
                     x => {
-                        let num_blanks = x.to_digit(10).unwrap();
-                        file += (num_blanks - 1) as usize;
-                        None
+                        // Blank squares: a digit from 1 to 8
+                        match x.to_digit(10) {
+                            Some(n) if n >= 1 && n <= 8 => {
+                                file += n as usize;
+                                continue;
+                            }
+                            _ => return Err("Invalid FEN string: invalid character in rank"),
+                        }
                     }
                 };
+                if file >= 8 {
+                    return Err("Invalid FEN string: too many squares in rank");
+                }
                 pieces[rank * 8 + file] = piece;
                 file += 1;
+            }
+            if file != 8 {
+                return Err("Invalid FEN string: rank does not contain 8 squares");
             }
         }
 
@@ -130,7 +140,7 @@ impl Board {
                 'k' => black_castling_rights.short_side = true,
                 'q' => black_castling_rights.long_side = true,
                 '-' => {}
-                _ => return Err("Invalid FEN string: invalid catling rights"),
+                _ => return Err("Invalid FEN string: invalid castling rights"),
             }
         }
 
@@ -138,7 +148,7 @@ impl Board {
         let en_passant: Option<i32> = match splits[3] {
             "-" => None,
             x => {
-                match square_from_algebric(&String::from(x)) {
+                match square_from_algebraic(x) {
                     Ok(x) => Some(x),
                     Err(_) => return Err("Invalid FEN string: invalid en passant string"),
                 }
@@ -176,7 +186,7 @@ impl Board {
         for (square, piece) in self.pieces.iter().enumerate() {
             if let Some(p) = piece {
                 if p.color == self.turn {
-                    generate_moves(p, square as i32, self, &mut moves);
+                    generate_piece_moves(p, square as i32, self, &mut moves);
                 }
             }
         } // End loop over pieces
@@ -233,94 +243,10 @@ impl Board {
         );
     }
 
-    // Check whether a square is attacked by any piece of the given color
+    // Check whether a square is attacked by any piece of the given color.
+    // attackers_to is the single implementation of attack detection
     pub fn is_square_attacked(&self, square: i32, by_color: Color) -> bool {
-        let file = square % 8;
-        let rank = square / 8;
-
-        // Pawn attacks: a pawn attacks one rank ahead of it, so look one
-        // rank behind the square for attacking pawns
-        let pawn_rank = if by_color == Color::White {
-            rank - 1
-        } else {
-            rank + 1
-        };
-        if pawn_rank >= 0 && pawn_rank < 8 {
-            for pawn_file in [file - 1, file + 1] {
-                if pawn_file >= 0 && pawn_file < 8 {
-                    if let Some(p) = self.pieces[(pawn_rank * 8 + pawn_file) as usize] {
-                        if p.color == by_color && p.kind == Kind::Pawn {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Knight attacks
-        for (df, dr) in [
-            (1, 2),
-            (2, 1),
-            (2, -1),
-            (1, -2),
-            (-1, -2),
-            (-2, -1),
-            (-2, 1),
-            (-1, 2),
-        ] {
-            let f = file + df;
-            let r = rank + dr;
-            if f >= 0 && f < 8 && r >= 0 && r < 8 {
-                if let Some(p) = self.pieces[(r * 8 + f) as usize] {
-                    if p.color == by_color && p.kind == Kind::Knight {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        // King attacks
-        for df in [-1, 0, 1] {
-            for dr in [-1, 0, 1] {
-                if df == 0 && dr == 0 {
-                    continue;
-                }
-                let f = file + df;
-                let r = rank + dr;
-                if f >= 0 && f < 8 && r >= 0 && r < 8 {
-                    if let Some(p) = self.pieces[(r * 8 + f) as usize] {
-                        if p.color == by_color && p.kind == Kind::King {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Sliding attacks: walk along each ray and check the first piece
-        // encountered. Rooks and queens attack along files and ranks,
-        // bishops and queens along diagonals.
-        for step in [8, -8, 1, -1] {
-            if self.ray_attacked(square, step, by_color, &[Kind::Rook, Kind::Queen]) {
-                return true;
-            }
-        }
-        for step in [9, -9, 7, -7] {
-            if self.ray_attacked(square, step, by_color, &[Kind::Bishop, Kind::Queen]) {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    // Walk along a ray from `square` and check whether the first piece
-    // encountered is an attacker of the given color and kind
-    fn ray_attacked(&self, square: i32, step: i32, by_color: Color, kinds: &[Kind]) -> bool {
-        match self.first_piece_on_ray(square, step) {
-            Some((_, p)) => p.color == by_color && kinds.contains(&p.kind),
-            None => false,
-        }
+        !self.attackers_to(square, by_color).is_empty()
     }
 
     // Walk along a ray from `square` and return the first piece
@@ -434,12 +360,31 @@ impl Board {
     }
 
     // Check whether a move is an en passant capture: a pawn moving
-    // diagonally to an empty square
+    // diagonally to the en passant square, with an enemy pawn just
+    // behind it
     pub fn is_en_passant(&self, m: &Move) -> bool {
         let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
-        piece.kind == Kind::Pawn
-            && self.pieces[m.target() as usize].is_none()
-            && (m.start() % 8) != (m.target() % 8)
+        if piece.kind != Kind::Pawn
+            || self.pieces[m.target() as usize].is_some()
+            || (m.start() % 8) == (m.target() % 8)
+            || self.en_passant != Some(m.target())
+        {
+            return false;
+        }
+
+        // The captured pawn must sit just behind the target square
+        let captured_square = if piece.color == Color::White {
+            m.target() - 8
+        } else {
+            m.target() + 8
+        };
+        if captured_square < 0 || captured_square >= 64 {
+            return false;
+        }
+        match self.pieces[captured_square as usize] {
+            Some(p) => p.color != piece.color && p.kind == Kind::Pawn,
+            None => false,
+        }
     }
 
     // Check whether a move captures a piece, including en passant captures
@@ -494,7 +439,16 @@ impl Board {
             } else {
                 (start - 4, start - 1) // Long side
             };
-            board.pieces[rook_target as usize] = board.pieces[rook_start as usize];
+            assert!(
+                rook_start >= 0 && rook_start < 64 && rook_target >= 0 && rook_target < 64,
+                "Invalid castling move"
+            );
+            let rook = board.pieces[rook_start as usize].expect("No rook on the castling square");
+            assert!(
+                rook.kind == Kind::Rook && rook.color == piece.color,
+                "Castling square does not hold a friendly rook"
+            );
+            board.pieces[rook_target as usize] = Some(rook);
             board.pieces[rook_start as usize] = None;
         }
 
@@ -580,7 +534,7 @@ impl Board {
         }
 
         let en_passant = match self.en_passant {
-            Some(square) => square_to_algebric(square),
+            Some(square) => square_to_algebraic(square),
             None => String::from("-"),
         };
 
@@ -693,30 +647,30 @@ fn piece_to_char(piece: Piece) -> char {
     }
 }
 
-// Inverse of square_from_algebric
-fn square_to_algebric(square: i32) -> String {
+// Inverse of square_from_algebraic
+fn square_to_algebraic(square: i32) -> String {
     let file = (b'a' + (square % 8) as u8) as char;
     let rank = square / 8 + 1;
     format!("{}{}", file, rank)
 }
 
-fn square_from_algebric(algebric: &String) -> Result<i32, &'static str> {
+fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str> {
     // TODO: Refactor this
-    if algebric.len() != 2 {
-        return Err("Algebric notation does not contain 2 characters");
+    if algebraic.len() != 2 {
+        return Err("Algebraic notation does not contain 2 characters");
     }
 
     let square: i32;
-    let values: Vec<char> = algebric.chars().collect();
+    let values: Vec<char> = algebraic.chars().collect();
     let file = values[0].to_digit(18);
 
     if let Some(f) = file {
         if f < 10 {
-            return Err("File falue is invalid");
+            return Err("File value is invalid");
         }
         square = (f as i32) - 10;
     } else {
-        return Err("File falue is invalid");
+        return Err("File value is invalid");
     }
 
     let rank = values[1].to_digit(10);
@@ -724,6 +678,6 @@ fn square_from_algebric(algebric: &String) -> Result<i32, &'static str> {
     match rank {
         // Ranks are 1-indexed in algebraic notation, 0-indexed on the board
         Some(r) if r >= 1 && r <= 8 => Ok((((r - 1) * 8) as i32) + square),
-        _ => Err("Rank falue is invalid"),
+        _ => Err("Rank value is invalid"),
     }
 }
