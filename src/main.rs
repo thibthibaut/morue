@@ -174,4 +174,333 @@ mod tests {
         let moves = board.generate_pseudo_legal_moves();
         assert_eq!(moves.len(), 0, "A pawn on the last rank should have no moves");
     }
+
+    // ---- Pawns ----
+
+    #[test]
+    fn test_pawn_double_push_blocked() {
+        // The black pawn on e4 blocks the double push, but e3 is free
+        let fen = "4k3/8/8/8/4p3/8/4P3/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "Only the single push and the king moves");
+    }
+
+    #[test]
+    fn test_pawn_blocked() {
+        // The black pawn on e3 blocks the white pawn completely
+        let fen = "4k3/8/8/8/8/4p3/4P3/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 4, "Only the king moves should be generated");
+    }
+
+    #[test]
+    fn test_pawn_cannot_capture_own_piece() {
+        // The white knight on d5 cannot be captured by the e4 pawn
+        let fen = "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 14, "Pawn push, 8 knight moves and 5 king moves");
+    }
+
+    #[test]
+    fn test_pawn_no_wrap_capture_a_file() {
+        // The knight on h5 must not be capturable by the a5 pawn:
+        // captures never wrap around the files
+        let fen = "4k3/8/8/P6n/8/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 6, "Pawn push and 5 king moves only");
+    }
+
+    #[test]
+    fn test_pawn_no_wrap_capture_h_file() {
+        // The knight on a6 must not be capturable by the h5 pawn
+        let fen = "4k3/n7/7P/8/8/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 6, "Pawn push and 5 king moves only");
+    }
+
+    #[test]
+    fn test_pawn_push_promotion() {
+        // 4 promotions on c8 plus 3 king moves
+        let fen = "8/2P5/8/8/8/8/8/k6K w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 7, "4 promotions and 3 king moves");
+    }
+
+    #[test]
+    fn test_pawn_black_promotion() {
+        let fen = "K6k/8/8/8/8/8/2p5/8 b - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 7, "4 promotions and 3 king moves");
+    }
+
+    #[test]
+    fn test_pawn_black_capture_promotion() {
+        // Push on c1 and capture on b1, both with 4 promotions
+        let fen = "7k/8/8/8/8/8/2p5/KN6 b - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 11, "8 promotions and 3 king moves");
+    }
+
+    #[test]
+    fn test_en_passant_without_pawn() {
+        // The en passant square is set but no pawn can capture on it
+        let fen = "8/8/8/8/8/8/8/K6k w - d6 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 3, "Only the 3 king moves should be generated");
+    }
+
+    // ---- Knights ----
+
+    #[test]
+    fn test_knight_corner() {
+        let fen = "4k3/8/8/8/8/8/8/N6K w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "2 knight moves and 3 king moves");
+    }
+
+    #[test]
+    fn test_knight_center() {
+        let fen = "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 13, "8 knight moves and 5 king moves");
+    }
+
+    #[test]
+    fn test_knight_capture_and_own_piece_block() {
+        // The knight captures the black pawn on c6 but cannot go to e6
+        // which is occupied by a white pawn
+        let fen = "4k3/8/2p1P3/8/3N4/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 13, "7 knight moves, 1 pawn push and 5 king moves");
+    }
+
+    // ---- Sliding pieces ----
+
+    #[test]
+    fn test_bishop_blocked_and_capture() {
+        // The bishop is blocked by its own pawn on e5 and captures the
+        // black pawn on c5
+        let fen = "4k3/8/8/2p1P3/3B4/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 13, "7 bishop moves, 1 pawn push and 5 king moves");
+    }
+
+    #[test]
+    fn test_queen_blocked_and_capture() {
+        // The queen is blocked upwards by its own rook and captures the
+        // black knight on b4
+        let fen = "4k3/8/3R4/8/1n1Q4/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 38, "23 queen moves, 10 rook moves and 5 king moves");
+    }
+
+    #[test]
+    fn test_queen_corner_a1() {
+        let fen = "1k6/8/8/8/8/8/8/Q6K w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 23, "20 queen moves and 3 king moves");
+    }
+
+    #[test]
+    fn test_queen_corner_h1() {
+        let fen = "1k6/8/8/8/8/8/8/K6Q w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 23, "20 queen moves and 3 king moves");
+    }
+
+    // ---- King ----
+
+    #[test]
+    fn test_king_edge() {
+        let fen = "4k3/8/8/8/8/8/8/3K4 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "The king on d1 has 5 moves");
+    }
+
+    #[test]
+    fn test_king_edge_left_file() {
+        let fen = "4k3/8/8/8/8/K7/8/8 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "The king on a3 has 5 moves");
+    }
+
+    #[test]
+    fn test_king_corner_h1() {
+        let fen = "4k3/8/8/8/8/8/8/7K w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 3, "The king on h1 has 3 moves");
+    }
+
+    // ---- Castling ----
+
+    #[test]
+    fn test_castling_short_side_only() {
+        let fen = "4k3/8/8/8/8/8/8/R3K2R w K - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 25, "Only the short castle should be added");
+    }
+
+    #[test]
+    fn test_castling_long_side_only() {
+        let fen = "4k3/8/8/8/8/8/8/R3K2R w Q - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 25, "Only the long castle should be added");
+    }
+
+    #[test]
+    fn test_castling_rights_without_rooks() {
+        // Castling rights but no rooks on the board: no castles
+        let fen = "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "Only the 5 king moves should be generated");
+    }
+
+    #[test]
+    fn test_castling_king_not_on_start_square() {
+        // The king on e2 has castling rights but cannot castle
+        let fen = "4k3/8/8/8/8/8/4K3/R6R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 34, "8 king moves and 13 moves per rook");
+    }
+
+    #[test]
+    fn test_castling_blocked_by_pieces() {
+        // The knights on b1 and g1 block both castles
+        let fen = "4k3/8/8/8/8/8/8/RN2K1NR w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 25, "No castles should be generated");
+    }
+
+    #[test]
+    fn test_castling_black() {
+        let fen = "r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 26, "Black should have both castles available");
+    }
+
+    #[test]
+    fn test_castling_while_in_check_is_pseudo_legal() {
+        // Pseudo-legal generation does not check whether the king is in
+        // check or passes through an attacked square: both castles are
+        // generated even though the black rook on e2 gives check.
+        // Filtering these out is the job of a future legal move generator.
+        let fen = "1k6/8/8/8/8/8/4r3/R3K2R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 26, "Both castles are pseudo-legal here");
+    }
+
+    // ---- Pseudo-legal semantics ----
+
+    #[test]
+    fn test_pinned_piece_still_generates_moves() {
+        // The white rook on e2 is pinned by the black rook on e8, but
+        // pseudo-legal generation ignores pins: all 13 rook moves are
+        // generated
+        let fen = "k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 17, "13 rook moves and 4 king moves");
+    }
+
+    #[test]
+    fn test_king_in_check_still_generates_moves() {
+        // The king is in check from the rook on e8, but pseudo-legal
+        // generation still produces all its moves
+        let fen = "k3r3/8/8/8/8/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let moves = board.generate_pseudo_legal_moves();
+        assert_eq!(moves.len(), 5, "All 5 king moves are pseudo-legal");
+    }
+
+    // ---- Color symmetry ----
+
+    fn swap_case(c: char) -> char {
+        if c.is_ascii_uppercase() {
+            c.to_ascii_lowercase()
+        } else {
+            c.to_ascii_uppercase()
+        }
+    }
+
+    // Mirror a position vertically (rank 1 <-> rank 8) and swap the colors.
+    // A color-symmetric move generator must produce the same number of
+    // pseudo-legal moves for the mirrored position.
+    fn mirror_fen(fen: &str) -> String {
+        let parts: Vec<&str> = fen.split(' ').collect();
+
+        let pieces = parts[0]
+            .split('/')
+            .rev()
+            .map(|rank| rank.chars().map(swap_case).collect::<String>())
+            .collect::<Vec<String>>()
+            .join("/");
+
+        let turn = if parts[1] == "w" { "b" } else { "w" };
+
+        let castling = if parts[2] == "-" {
+            String::from("-")
+        } else {
+            parts[2].chars().map(swap_case).collect()
+        };
+
+        let en_passant = if parts[3] == "-" {
+            String::from("-")
+        } else {
+            let file = &parts[3][0..1];
+            let rank = parts[3][1..2].parse::<u32>().unwrap();
+            format!("{}{}", file, 9 - rank)
+        };
+
+        format!(
+            "{} {} {} {} {} {}",
+            pieces, turn, castling, en_passant, parts[4], parts[5]
+        )
+    }
+
+    #[test]
+    fn test_color_mirror_symmetry() {
+        let fens = [
+            "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+            "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+            "1n6/2P5/8/8/8/8/8/k6K w - - 0 1",
+        ];
+
+        for fen in fens {
+            let board = Board::from_fen(&String::from(fen)).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                board.generate_pseudo_legal_moves().len(),
+                mirrored.generate_pseudo_legal_moves().len(),
+                "The mirrored position should generate the same moves: {}",
+                fen
+            );
+        }
+    }
 }
