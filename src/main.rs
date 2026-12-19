@@ -30,6 +30,8 @@ fn main() {
 
     board.display();
 
+    println!("{} legal moves", board.generate_legal_moves().len());
+
     // Play the first generated move and show the resulting position
     let new_board = board.make_move(&moves[0]);
     println!("{}", new_board.to_fen());
@@ -506,6 +508,12 @@ mod tests {
                 "The mirrored position should generate the same moves: {}",
                 fen
             );
+            assert_eq!(
+                board.generate_legal_moves().len(),
+                mirrored.generate_legal_moves().len(),
+                "The mirrored position should generate the same legal moves: {}",
+                fen
+            );
         }
     }
 
@@ -694,5 +702,168 @@ mod tests {
 
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight))); // c7c8n
         assert_eq!(knight.to_fen(), "2N5/8/8/8/8/8/8/k6K b - - 0 1");
+    }
+
+    // ---- Legal move generation ----
+
+    #[test]
+    fn test_legal_moves_starting_pos() {
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 20);
+    }
+
+    #[test]
+    fn test_legal_moves_castling_normal() {
+        // No check involved: all pseudo-legal moves are legal
+        let fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 26);
+    }
+
+    #[test]
+    fn test_legal_moves_pinned_piece() {
+        // The rook on e2 is pinned: only the moves along the e-file
+        // keep the king safe
+        let fen = "k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 17);
+        assert_eq!(board.generate_legal_moves().len(), 10);
+    }
+
+    #[test]
+    fn test_legal_moves_king_in_check() {
+        // The king must get out of check: e2 stays on the attacked
+        // e-file and is excluded
+        let fen = "k3r3/8/8/8/8/8/8/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 5);
+        assert_eq!(board.generate_legal_moves().len(), 4);
+    }
+
+    #[test]
+    fn test_legal_moves_castling_out_of_check() {
+        // The king is in check from the rook on e2: no castling, and
+        // only the king moves that resolve the check are legal
+        let fen = "1k6/8/8/8/8/8/4r3/R3K2R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 3);
+    }
+
+    #[test]
+    fn test_legal_moves_castling_through_check() {
+        // The rook on f2 attacks f1, the transit square of the short
+        // castle: only the long castle is legal
+        let fen = "1k6/8/8/8/8/8/5r2/R3K2R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 22);
+    }
+
+    #[test]
+    fn test_legal_moves_castling_into_check() {
+        // The rook on g2 attacks g1, the destination of the short
+        // castle: only the long castle is legal
+        let fen = "1k6/8/8/8/8/8/6r1/R3K2R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 22);
+    }
+
+    #[test]
+    fn test_legal_moves_en_passant_pin() {
+        // Capturing en passant would remove both pawns from the 5th
+        // rank and expose the king on a5 to the rook on h5
+        let fen = "8/8/8/KPp4r/8/8/8/7k w - c6 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 6);
+        assert_eq!(board.generate_legal_moves().len(), 4);
+    }
+
+    #[test]
+    fn test_legal_moves_double_check() {
+        // Two rooks give check: only king moves can resolve it
+        let fen = "k3r3/8/8/8/8/8/8/R2rK2R w KQ - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_legal_moves().len(), 2);
+    }
+
+    #[test]
+    fn test_legal_moves_king_cannot_move_into_check() {
+        // The rook on g2 attacks the second rank
+        let fen = "k7/8/8/8/8/8/6r1/4K3 w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 5);
+        assert_eq!(board.generate_legal_moves().len(), 2);
+    }
+
+    #[test]
+    fn test_legal_moves_checkmate() {
+        // Ladder mate: no legal moves, but pseudo-legal generation
+        // still produces king moves
+        let fen = "1R3k2/2R5/8/8/8/1K6/8/8 b - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 5);
+        assert_eq!(board.generate_legal_moves().len(), 0);
+    }
+
+    #[test]
+    fn test_legal_moves_stalemate() {
+        // The king is not in check but has no legal move
+        let fen = "k7/1R6/2K5/8/8/8/8/8 b - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        assert_eq!(board.generate_pseudo_legal_moves().len(), 3);
+        assert_eq!(board.generate_legal_moves().len(), 0);
+    }
+
+    #[test]
+    fn test_is_square_attacked() {
+        // Pawns, knights and king attacks from the starting position
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        assert!(board.is_square_attacked(20, Color::White)); // e3, by the d2 and f2 pawns
+        assert!(!board.is_square_attacked(20, Color::Black));
+        assert!(!board.is_square_attacked(28, Color::White)); // e4
+        assert!(board.is_square_attacked(21, Color::White)); // f3, by the g1 knight and e2 pawn
+
+        // Knight attacks and king attacks
+        let board = Board::from_fen(&String::from("4k3/8/8/8/3N4/8/8/4K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(44, Color::White)); // e6, by the d4 knight
+        assert!(!board.is_square_attacked(45, Color::White)); // f6
+        assert!(board.is_square_attacked(11, Color::White)); // d2, by the e1 king
+
+        // Sliding attacks: the rook attacks along the e-file but not
+        // its own square
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/4R3/8 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(52, Color::White)); // e7
+        assert!(!board.is_square_attacked(12, Color::White)); // e2
+
+        // Queen attacks along the diagonal and the file
+        let board = Board::from_fen(&String::from("4k3/8/8/8/3Q4/8/8/4K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(63, Color::White)); // h8
+        assert!(board.is_square_attacked(59, Color::White)); // d8
+
+        // Black pawns attack downwards
+        let board = Board::from_fen(&String::from("4k3/8/8/3p4/8/8/8/4K3 b - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(28, Color::Black)); // e4
+        assert!(!board.is_square_attacked(28, Color::White));
+        assert!(!board.is_square_attacked(36, Color::Black)); // e6
+
+        // Attacks never wrap around the files
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/P7/4K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(17, Color::White)); // b3, by the a2 pawn
+        assert!(!board.is_square_attacked(31, Color::White)); // h3
+
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/8/N3K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(10, Color::White)); // c2, by the a1 knight
+        assert!(!board.is_square_attacked(15, Color::White)); // h2
+
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/8/R3K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(56, Color::White)); // a8, by the a1 rook
+        assert!(!board.is_square_attacked(7, Color::White)); // h1, blocked by the king
+
+        let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/8/B3K3 w - - 0 1")).unwrap();
+        assert!(board.is_square_attacked(63, Color::White)); // h8, by the a1 bishop
+        assert!(!board.is_square_attacked(7, Color::White)); // h1
     }
 }

@@ -184,6 +184,157 @@ impl Board {
         return moves;
     }
 
+    // Generate the legal moves: the pseudo-legal moves that do not leave
+    // the king in check. The board must have a king for each side.
+    pub fn generate_legal_moves(&self) -> Vec<Move> {
+        self.generate_pseudo_legal_moves()
+            .into_iter()
+            .filter(|m| self.is_legal_move(m))
+            .collect()
+    }
+
+    // Check whether a pseudo-legal move is legal, i.e. does not leave
+    // the king in check
+    fn is_legal_move(&self, m: &Move) -> bool {
+        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
+
+        if piece.kind == Kind::King && (m.target() - m.start()).abs() == 2 {
+            // Castling: the king may not be in check, nor pass through
+            // an attacked square. The destination square is checked on
+            // the resulting board, like for any other move.
+            let step = if m.target() > m.start() { 1 } else { -1 };
+            if self.is_square_attacked(m.start(), self.turn.opposite())
+                || self.is_square_attacked(m.start() + step, self.turn.opposite())
+            {
+                return false;
+            }
+        }
+
+        let new_board = self.make_move(m);
+        let king_square = new_board.king_square(self.turn);
+        !new_board.is_square_attacked(king_square, self.turn.opposite())
+    }
+
+    // Find the square of the king of the given color
+    pub fn king_square(&self, color: Color) -> i32 {
+        for (square, piece) in self.pieces.iter().enumerate() {
+            if let Some(p) = piece {
+                if p.color == color && p.kind == Kind::King {
+                    return square as i32;
+                }
+            }
+        }
+        panic!(
+            "No {} king on the board",
+            if color == Color::White { "white" } else { "black" }
+        );
+    }
+
+    // Check whether a square is attacked by any piece of the given color
+    pub fn is_square_attacked(&self, square: i32, by_color: Color) -> bool {
+        let file = square % 8;
+        let rank = square / 8;
+
+        // Pawn attacks: a pawn attacks one rank ahead of it, so look one
+        // rank behind the square for attacking pawns
+        let pawn_rank = if by_color == Color::White {
+            rank - 1
+        } else {
+            rank + 1
+        };
+        if pawn_rank >= 0 && pawn_rank < 8 {
+            for pawn_file in [file - 1, file + 1] {
+                if pawn_file >= 0 && pawn_file < 8 {
+                    if let Some(p) = self.pieces[(pawn_rank * 8 + pawn_file) as usize] {
+                        if p.color == by_color && p.kind == Kind::Pawn {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Knight attacks
+        for (df, dr) in [
+            (1, 2),
+            (2, 1),
+            (2, -1),
+            (1, -2),
+            (-1, -2),
+            (-2, -1),
+            (-2, 1),
+            (-1, 2),
+        ] {
+            let f = file + df;
+            let r = rank + dr;
+            if f >= 0 && f < 8 && r >= 0 && r < 8 {
+                if let Some(p) = self.pieces[(r * 8 + f) as usize] {
+                    if p.color == by_color && p.kind == Kind::Knight {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // King attacks
+        for df in [-1, 0, 1] {
+            for dr in [-1, 0, 1] {
+                if df == 0 && dr == 0 {
+                    continue;
+                }
+                let f = file + df;
+                let r = rank + dr;
+                if f >= 0 && f < 8 && r >= 0 && r < 8 {
+                    if let Some(p) = self.pieces[(r * 8 + f) as usize] {
+                        if p.color == by_color && p.kind == Kind::King {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sliding attacks: walk along each ray and check the first piece
+        // encountered. Rooks and queens attack along files and ranks,
+        // bishops and queens along diagonals.
+        for step in [8, -8, 1, -1] {
+            if self.ray_attacked(square, step, by_color, &[Kind::Rook, Kind::Queen]) {
+                return true;
+            }
+        }
+        for step in [9, -9, 7, -7] {
+            if self.ray_attacked(square, step, by_color, &[Kind::Bishop, Kind::Queen]) {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    // Walk along a ray from `square` and check whether the first piece
+    // encountered is an attacker of the given color and kind
+    fn ray_attacked(&self, square: i32, step: i32, by_color: Color, kinds: &[Kind]) -> bool {
+        let mut target = square + step;
+        let mut previous_file = square % 8;
+
+        while target >= 0 && target < 64 {
+            // Stop when we wrap around the files
+            if (previous_file == 0 && target % 8 == 7)
+                || (previous_file == 7 && target % 8 == 0)
+            {
+                break;
+            }
+            previous_file = target % 8;
+
+            if let Some(p) = self.pieces[target as usize] {
+                return p.color == by_color && kinds.contains(&p.kind);
+            }
+            target += step;
+        }
+
+        false
+    }
+
     // Return a new board with the move applied, leaving this board
     // unchanged. The move must come from generate_pseudo_legal_moves.
     pub fn make_move(&self, m: &Move) -> Self {
