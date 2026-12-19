@@ -1,6 +1,24 @@
 mod board;
 use board::*;
 
+// Count the leaf nodes in the move tree at the given depth.
+// Used to validate the move generator against known perft values.
+fn perft(board: &Board, depth: u32) -> u64 {
+    if depth == 0 {
+        return 1;
+    }
+
+    let moves = board.generate_legal_moves();
+    if depth == 1 {
+        return moves.len() as u64;
+    }
+
+    moves
+        .iter()
+        .map(|m| perft(&board.make_move(m), depth - 1))
+        .sum()
+}
+
 fn main() {
     // let board: Board = Board::new();
     let board = Board::from_fen(&String::from(
@@ -31,6 +49,7 @@ fn main() {
     board.display();
 
     println!("{} legal moves", board.generate_legal_moves().len());
+    println!("perft(3): {}", perft(&board, 3));
 
     // Play the first generated move and show the resulting position
     let new_board = board.make_move(&moves[0]);
@@ -865,5 +884,79 @@ mod tests {
         let board = Board::from_fen(&String::from("4k3/8/8/8/8/8/8/B3K3 w - - 0 1")).unwrap();
         assert!(board.is_square_attacked(63, Color::White)); // h8, by the a1 bishop
         assert!(!board.is_square_attacked(7, Color::White)); // h1
+    }
+
+    // ---- Perft ----
+    // Expected values from the Chess Programming Wiki perft results,
+    // cross-checked against an independent python-chess computation
+
+    #[test]
+    fn test_perft_starting_pos() {
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 20);
+        assert_eq!(perft(&board, 2), 400);
+        assert_eq!(perft(&board, 3), 8902);
+        assert_eq!(perft(&board, 4), 197281);
+    }
+
+    #[test]
+    fn test_perft_kiwipete() {
+        // Rich in castling, checks and pins
+        let board = Board::from_fen(&String::from(
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 48);
+        assert_eq!(perft(&board, 2), 2039);
+        assert_eq!(perft(&board, 3), 97862);
+    }
+
+    #[test]
+    fn test_perft_position_3() {
+        // Rich in en passant captures and pins
+        let board = Board::from_fen(&String::from(
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 14);
+        assert_eq!(perft(&board, 2), 191);
+        assert_eq!(perft(&board, 3), 2812);
+        assert_eq!(perft(&board, 4), 43238);
+    }
+
+    #[test]
+    fn test_perft_position_4() {
+        // Rich in promotions
+        let board = Board::from_fen(&String::from(
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 6);
+        assert_eq!(perft(&board, 2), 264);
+        assert_eq!(perft(&board, 3), 9467);
+    }
+
+    #[test]
+    fn test_perft_position_5() {
+        let board = Board::from_fen(&String::from(
+            "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 1), 44);
+        assert_eq!(perft(&board, 2), 1486);
+        assert_eq!(perft(&board, 3), 62379);
+    }
+
+    #[test]
+    #[ignore] // takes a few seconds, run with: cargo test -- --ignored
+    fn test_perft_starting_pos_depth_5() {
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        assert_eq!(perft(&board, 5), 4865609);
     }
 }
