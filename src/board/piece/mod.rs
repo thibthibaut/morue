@@ -1,7 +1,7 @@
 use crate::board::Move;
 use crate::Board;
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Kind {
     Pawn,
     Knight,

@@ -24,11 +24,16 @@ fn main() {
 
     let moves = board.generate_pseudo_legal_moves();
 
-    for m in moves {
+    for m in &moves {
         println!("{:#?}", m);
     }
 
     board.display();
+
+    // Play the first generated move and show the resulting position
+    let new_board = board.make_move(&moves[0]);
+    println!("{}", new_board.to_fen());
+    new_board.display();
 
     // println!("Hello, world!");
 }
@@ -502,5 +507,192 @@ mod tests {
                 fen
             );
         }
+    }
+
+    // ---- Making moves and FEN output ----
+
+    // Find a move produced by the generator from its start and target
+    // squares (a1 = 0, h1 = 7, a8 = 56, h8 = 63), so tests apply real
+    // generated moves
+    fn find_move(board: &Board, start: i32, target: i32, promotion: Option<Kind>) -> Move {
+        board
+            .generate_pseudo_legal_moves()
+            .into_iter()
+            .find(|m| m.start() == start && m.target() == target && m.promotion() == promotion)
+            .expect("Move not found in the generated moves")
+    }
+
+    #[test]
+    fn test_to_fen_round_trip() {
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+            "4k3/8/8/8/8/8/8/4K2R w K - 3 17",
+        ];
+
+        for fen in fens {
+            let board = Board::from_fen(&String::from(fen)).unwrap();
+            assert_eq!(board.to_fen(), fen, "FEN round trip failed");
+        }
+    }
+
+    #[test]
+    fn test_make_move_double_push() {
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+        let m = find_move(&board, 12, 28, None); // e2e4
+        let new_board = board.make_move(&m);
+
+        assert_eq!(
+            new_board.to_fen(),
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+        );
+        // make_move returns a new board, the original is unchanged
+        assert_eq!(board.to_fen(), fen);
+    }
+
+    #[test]
+    fn test_make_move_black_double_push() {
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        let board = board.make_move(&find_move(&board, 12, 28, None)); // e2e4
+        let board = board.make_move(&find_move(&board, 52, 36, None)); // e7e5
+
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"
+        );
+    }
+
+    #[test]
+    fn test_make_move_quiet_moves_counters() {
+        // Quiet moves increment the halfmove clock, and the fullmove
+        // number increases after each black move
+        let board = Board::from_fen(&String::from(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ))
+        .unwrap();
+        let board = board.make_move(&find_move(&board, 6, 21, None)); // g1f3
+        let board = board.make_move(&find_move(&board, 62, 45, None)); // g8f6
+
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2"
+        );
+    }
+
+    #[test]
+    fn test_make_move_capture() {
+        let board = Board::from_fen(&String::from("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 28, 35, None)); // e4d5
+
+        assert_eq!(board.to_fen(), "4k3/8/8/3P4/8/8/8/4K3 b - - 0 1");
+    }
+
+    #[test]
+    fn test_make_move_en_passant() {
+        let board =
+            Board::from_fen(&String::from("8/8/8/3pP3/8/8/8/K6k w - d6 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 36, 43, None)); // e5d6
+
+        // The captured pawn on d5 is removed
+        assert_eq!(board.to_fen(), "8/8/3P4/8/8/8/8/K6k b - - 0 1");
+    }
+
+    #[test]
+    fn test_make_move_en_passant_black() {
+        let board =
+            Board::from_fen(&String::from("K6k/8/8/8/3pP3/8/8/8 b - e3 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 27, 20, None)); // d4e3
+
+        // The captured pawn on e4 is removed
+        assert_eq!(board.to_fen(), "K6k/8/8/8/8/4p3/8/8 w - - 0 2");
+    }
+
+    #[test]
+    fn test_make_move_clears_en_passant() {
+        // Any move other than a double push clears the en passant square
+        let board =
+            Board::from_fen(&String::from("8/8/8/3pP3/8/8/8/K6k w - d6 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 0, 8, None)); // a1a2
+
+        assert_eq!(board.to_fen(), "8/8/8/3pP3/8/8/K7/7k b - - 1 1");
+    }
+
+    #[test]
+    fn test_make_move_castling_short() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 4, 6, None)); // e1g1
+
+        // The rook moves from h1 to f1 and white loses both castling rights
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1"
+        );
+    }
+
+    #[test]
+    fn test_make_move_castling_long_black() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 60, 58, None)); // e8c8
+
+        // The rook moves from a8 to d8 and black loses both castling rights
+        assert_eq!(
+            board.to_fen(),
+            "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 1 2"
+        );
+    }
+
+    #[test]
+    fn test_make_move_rook_clears_castling_right() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 0, 8, None)); // a1a2
+
+        // Moving the rook from a1 only clears the long side right
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/R7/4K2R b Kkq - 1 1"
+        );
+    }
+
+    #[test]
+    fn test_make_move_rook_capture_clears_castling_rights() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 0, 56, None)); // a1a8
+
+        // The white rook leaving a1 clears white's long side right,
+        // and capturing the rook on a8 clears black's long side right
+        assert_eq!(
+            board.to_fen(),
+            "R3k2r/8/8/8/8/8/8/4K2R b Kk - 0 1"
+        );
+    }
+
+    #[test]
+    fn test_make_move_king_clears_castling_rights() {
+        let board = Board::from_fen(&String::from("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")).unwrap();
+        let board = board.make_move(&find_move(&board, 4, 12, None)); // e1e2
+
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/4K3/R6R b kq - 1 1"
+        );
+    }
+
+    #[test]
+    fn test_make_move_promotion() {
+        let fen = "8/2P5/8/8/8/8/8/k6K w - - 0 1";
+        let board = Board::from_fen(&String::from(fen)).unwrap();
+
+        let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen))); // c7c8q
+        assert_eq!(queen.to_fen(), "2Q5/8/8/8/8/8/8/k6K b - - 0 1");
+
+        let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight))); // c7c8n
+        assert_eq!(knight.to_fen(), "2N5/8/8/8/8/8/8/k6K b - - 0 1");
     }
 }

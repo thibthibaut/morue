@@ -27,4 +27,16 @@ impl Move {
             promotion,
         }
     }
+
+    pub fn start(&self) -> i32 {
+        self.start
+    }
+
+    pub fn target(&self) -> i32 {
+        self.target
+    }
+
+    pub fn promotion(&self) -> Option<Kind> {
+        self.promotion
+    }
 }

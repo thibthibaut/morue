@@ -1,13 +1,17 @@
 mod moves;
 mod piece;
-use moves::*;
-use piece::*;
 
+pub use moves::Move;
+pub use piece::{Color, Kind, Piece};
+use piece::{generate_moves, make_piece};
+
+#[derive(Clone)]
 struct CastlingRights {
     long_side: bool,
     short_side: bool,
 }
 
+#[derive(Clone)]
 pub struct Board {
     // The board is 64 squares containing a piece or not
     pieces: [Option<Piece>; 64],
@@ -19,6 +23,11 @@ pub struct Board {
     white_castling_rights: CastlingRights,
     black_castling_rights: CastlingRights,
     en_passant: Option<i32>,
+
+    // Number of halfmoves since the last pawn move or capture,
+    // and the fullmove number (incremented after each black move)
+    halfmove_clock: u32,
+    fullmove_number: u32,
 }
 
 impl Board {
@@ -137,12 +146,24 @@ impl Board {
             }
         };
 
+        // Parse the move counters
+        let halfmove_clock = match splits[4].parse::<u32>() {
+            Ok(x) => x,
+            Err(_) => return Err("Invalid FEN string: invalid halfmove clock"),
+        };
+        let fullmove_number = match splits[5].parse::<u32>() {
+            Ok(x) => x,
+            Err(_) => return Err("Invalid FEN string: invalid fullmove number"),
+        };
+
         Ok(Board {
             pieces,
             turn,
             white_castling_rights,
             black_castling_rights,
             en_passant,
+            halfmove_clock,
+            fullmove_number,
         })
     }
 
@@ -161,6 +182,149 @@ impl Board {
         } // End loop over pieces
 
         return moves;
+    }
+
+    // Return a new board with the move applied, leaving this board
+    // unchanged. The move must come from generate_pseudo_legal_moves.
+    pub fn make_move(&self, m: &Move) -> Self {
+        let mut board = self.clone();
+
+        let start = m.start();
+        let target = m.target();
+
+        let piece = board.pieces[start as usize].expect("No piece on the start square");
+        let captured_piece = board.pieces[target as usize];
+
+        let is_pawn = piece.kind == Kind::Pawn;
+        let is_castle = piece.kind == Kind::King && (target - start).abs() == 2;
+        // A pawn moving diagonally to an empty square is an en passant capture
+        let is_en_passant = is_pawn && captured_piece.is_none() && (start % 8) != (target % 8);
+        let is_double_push = is_pawn && (target - start).abs() == 16;
+        let is_capture = captured_piece.is_some() || is_en_passant;
+
+        // Move the piece, promoting it if needed
+        board.pieces[target as usize] = match m.promotion() {
+            Some(kind) => make_piece(piece.color, kind),
+            None => Some(piece),
+        };
+        board.pieces[start as usize] = None;
+
+        if is_en_passant {
+            // Remove the captured pawn, which is behind the target square
+            let captured_square = if piece.color == Color::White {
+                target - 8
+            } else {
+                target + 8
+            };
+            board.pieces[captured_square as usize] = None;
+        }
+
+        if is_castle {
+            // Move the rook alongside the king
+            let (rook_start, rook_target) = if target > start {
+                (start + 3, start + 1) // Short side
+            } else {
+                (start - 4, start - 1) // Long side
+            };
+            board.pieces[rook_target as usize] = board.pieces[rook_start as usize];
+            board.pieces[rook_start as usize] = None;
+        }
+
+        // Update the castling rights
+        if piece.kind == Kind::King {
+            clear_castling_rights(&mut board, piece.color);
+        }
+        if piece.kind == Kind::Rook {
+            clear_rook_castling_right(&mut board, start, piece.color);
+        }
+        if let Some(captured) = captured_piece {
+            if captured.kind == Kind::Rook {
+                clear_rook_castling_right(&mut board, target, captured.color);
+            }
+        }
+
+        // A double pawn push creates an en passant possibility,
+        // any other move clears it
+        board.en_passant = if is_double_push {
+            Some((start + target) / 2)
+        } else {
+            None
+        };
+
+        // Update the move counters
+        board.halfmove_clock = if is_pawn || is_capture {
+            0
+        } else {
+            board.halfmove_clock + 1
+        };
+        if self.turn == Color::Black {
+            board.fullmove_number += 1;
+        }
+
+        board.turn = self.turn.opposite();
+
+        board
+    }
+
+    // Convert the board to a FEN string
+    pub fn to_fen(&self) -> String {
+        let mut ranks: Vec<String> = Vec::new();
+
+        for rank in (0..8).rev() {
+            let mut rank_str = String::new();
+            let mut empty_squares = 0;
+
+            for file in 0..8 {
+                match self.pieces[file + 8 * rank] {
+                    None => empty_squares += 1,
+                    Some(piece) => {
+                        if empty_squares > 0 {
+                            rank_str.push_str(&empty_squares.to_string());
+                            empty_squares = 0;
+                        }
+                        rank_str.push(piece_to_char(piece));
+                    }
+                }
+            }
+            if empty_squares > 0 {
+                rank_str.push_str(&empty_squares.to_string());
+            }
+            ranks.push(rank_str);
+        }
+
+        let turn = if self.turn == Color::White { "w" } else { "b" };
+
+        let mut castling = String::new();
+        if self.white_castling_rights.short_side {
+            castling.push('K');
+        }
+        if self.white_castling_rights.long_side {
+            castling.push('Q');
+        }
+        if self.black_castling_rights.short_side {
+            castling.push('k');
+        }
+        if self.black_castling_rights.long_side {
+            castling.push('q');
+        }
+        if castling.is_empty() {
+            castling.push('-');
+        }
+
+        let en_passant = match self.en_passant {
+            Some(square) => square_to_algebric(square),
+            None => String::from("-"),
+        };
+
+        format!(
+            "{} {} {} {} {} {}",
+            ranks.join("/"),
+            turn,
+            castling,
+            en_passant,
+            self.halfmove_clock,
+            self.fullmove_number
+        )
     }
 
     pub fn display(&self) {
@@ -218,6 +382,54 @@ impl Board {
         println!(" ╰───┴───┴───┴───┴───┴───┴───┴───╯"); // Top border
         println!("   a   b   c   d   e   f   g   h");
     }
+}
+
+fn clear_castling_rights(board: &mut Board, color: Color) {
+    match color {
+        Color::White => {
+            board.white_castling_rights.long_side = false;
+            board.white_castling_rights.short_side = false;
+        }
+        Color::Black => {
+            board.black_castling_rights.long_side = false;
+            board.black_castling_rights.short_side = false;
+        }
+    }
+}
+
+// Clear the castling right associated with a rook on its starting
+// square, whether the rook moved away or was captured there
+fn clear_rook_castling_right(board: &mut Board, square: i32, color: Color) {
+    match (square, color) {
+        (0, Color::White) => board.white_castling_rights.long_side = false,
+        (7, Color::White) => board.white_castling_rights.short_side = false,
+        (56, Color::Black) => board.black_castling_rights.long_side = false,
+        (63, Color::Black) => board.black_castling_rights.short_side = false,
+        _ => {}
+    }
+}
+
+fn piece_to_char(piece: Piece) -> char {
+    let c = match piece.kind {
+        Kind::Pawn => 'p',
+        Kind::Knight => 'n',
+        Kind::Bishop => 'b',
+        Kind::Rook => 'r',
+        Kind::Queen => 'q',
+        Kind::King => 'k',
+    };
+    if piece.color == Color::White {
+        c.to_ascii_uppercase()
+    } else {
+        c
+    }
+}
+
+// Inverse of square_from_algebric
+fn square_to_algebric(square: i32) -> String {
+    let file = (b'a' + (square % 8) as u8) as char;
+    let rank = square / 8 + 1;
+    format!("{}{}", file, rank)
 }
 
 fn square_from_algebric(algebric: &String) -> Result<i32, &'static str> {
