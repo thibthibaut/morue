@@ -14,11 +14,11 @@ the engine. The engine binary speaks UCI for local testing and lichess.
 
 ## Phase 2 — Classic alpha-beta search
 
-- [ ] Negamax with alpha-beta pruning
-- [ ] Move ordering (captures first, MVV-LVA)
-- [ ] Quiescence search (captures only)
-- [ ] Iterative deepening + time management (`movetime`)
-- [ ] Validation: mate-in-N tests, tactical positions
+- [x] Negamax with alpha-beta pruning
+- [x] Move ordering (captures first, MVV-LVA, PV-first across iterations)
+- [x] Quiescence search (captures + promotions, in-check evasions)
+- [x] Iterative deepening + time management (time limit; `movetime` mapping in Phase 3)
+- [x] Validation: mate-in-N tests, tactical positions (all oracle-verified)
 - [ ] Optional: transposition table (Zobrist), killer moves, null-move pruning
 
 ## Phase 3 — UCI protocol

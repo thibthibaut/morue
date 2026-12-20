@@ -1,8 +1,10 @@
 mod board;
 mod eval;
+mod search;
 
 use board::*;
 use eval::*;
+use search::*;
 
 // Count the leaf nodes in the move tree at the given depth.
 // Used to validate the move generator against known perft values.
@@ -133,6 +135,12 @@ fn main() {
 
     println!("static eval: {}", BasicEval.evaluate(&board));
 
+    let result = search(&board, &BasicEval, 3, None);
+    println!(
+        "search: depth {} score {} nodes {} best {:?}",
+        result.depth, result.score, result.nodes, result.best_move
+    );
+
     println!("perft(3): {}", perft(&board, 3));
 
     let stats = perft_stats(&board, 3);
@@ -152,6 +160,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*; // Import everything from the outer module
+    use std::time::{Duration, Instant};
 
     fn swap_case(c: char) -> char {
         if c.is_ascii_uppercase() {
@@ -1235,6 +1244,224 @@ mod tests {
         )
         .unwrap();
         assert_eq!(BasicEval.evaluate(&board), 15, "eval of the Ruy Lopez position");
+    }
+
+    // ---- Search ----
+
+    #[test]
+    fn test_search_mate_in_one() {
+        // Back-rank mate: Ra8 is the only mate in one (verified with
+        // python-chess), and the search must find it at depth 1
+        let board = Board::from_fen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 3, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 0, 56, None)), // a1a8
+            "search must find the mate in one"
+        );
+        assert_eq!(result.score, MATE_SCORE - 1, "the mate lands at ply 1");
+        assert_eq!(result.depth, 1, "a forced mate stops iterative deepening");
+    }
+
+    #[test]
+    fn test_search_mate_in_two() {
+        // K+R mate in two: 1. Kb6! is the only first move that forces
+        // mate (verified with a python-chess mate solver), then
+        // 1... Kb8 2. Rh8#
+        let board = Board::from_fen("k7/8/8/2K5/8/8/8/7R w - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 4, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 34, 41, None)), // c5b6
+            "search must find the unique mate-in-two first move"
+        );
+        assert_eq!(result.score, MATE_SCORE - 3, "the mate lands at ply 3");
+        assert_eq!(result.depth, 3, "the mate is found at depth 3");
+    }
+
+    #[test]
+    fn test_search_wins_hanging_queen() {
+        // The black queen on d5 is en prise to the e4 pawn and has no
+        // recapture (verified with python-chess)
+        let board = Board::from_fen("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 2, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 28, 35, None)), // e4d5
+            "search must win the hanging queen"
+        );
+        // White was down a queen (about -800); winning it with the
+        // pawn flips the eval to about +100 (pawn vs bare king)
+        assert!(result.score > 0, "winning the queen must flip the eval positive");
+        assert!(result.score < 500, "only a pawn is won, not a queen");
+    }
+
+    #[test]
+    fn test_search_quiescence_avoids_poisoned_capture() {
+        // Qxd5 wins a pawn but Rxd5 recaptures the queen (verified
+        // with python-chess; it is the only root capture). Without
+        // quiescence a depth-1 search would grab the pawn; with it,
+        // the engine must avoid the capture.
+        let board = Board::from_fen("3rk3/8/8/3p4/8/8/8/3QK3 w - - 0 1").unwrap();
+        let poisoned = find_move(&board, 3, 35, None); // d1d5
+        let result = search(&board, &BasicEval, 1, None);
+        assert!(result.best_move.is_some(), "a legal move must be found");
+        assert_ne!(
+            result.best_move,
+            Some(poisoned),
+            "Qxd5?? loses the queen to Rxd5"
+        );
+        // White is still better (queen vs rook + pawn), but must not
+        // have won any material
+        assert!(result.score > 0, "white is better in this position");
+        assert!(result.score < 500, "no material should be won");
+    }
+
+    #[test]
+    fn test_search_terminal_positions() {
+        // Stalemate: no legal moves, not in check (verified with
+        // python-chess)
+        let board = Board::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 3, None);
+        assert_eq!(result.best_move, None, "stalemate has no best move");
+        assert_eq!(result.score, 0, "stalemate scores 0");
+        assert_eq!(result.depth, 0, "no depth completes on a terminal position");
+        assert_eq!(result.nodes, 0, "no search node is entered");
+
+        // Checkmate: no legal moves, in check
+        let board = Board::from_fen("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 3, None);
+        assert_eq!(result.best_move, None, "checkmate has no best move");
+        assert_eq!(result.depth, 0, "no depth completes on a terminal position");
+        assert_eq!(result.nodes, 0, "no search node is entered");
+    }
+
+    #[test]
+    fn test_search_score_perspective() {
+        // White is up a rook: the score is positive when White is to
+        // move and negative when Black is (side-to-move perspective)
+        let white = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        let result = search(&white, &BasicEval, 1, None);
+        assert!(result.score > 0, "white to move must score positive");
+
+        let black = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 b - - 0 1").unwrap();
+        let result = search(&black, &BasicEval, 1, None);
+        assert!(result.score < 0, "black to move must score negative");
+    }
+
+    #[test]
+    fn test_search_iterative_deepening() {
+        let board =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 3, None);
+        assert_eq!(result.depth, 3, "all depths must complete without a time limit");
+        assert!(result.best_move.is_some(), "a legal move must be found");
+        assert!(result.nodes > 0, "nodes must be counted");
+        assert_eq!(result.score, 50, "startpos depth 3: the Nc3 piece-square gain");
+    }
+
+    #[test]
+    fn test_search_time_limit() {
+        // Kiwipete at an unreachable depth with a small time limit:
+        // the search must stop early instead of running to max_depth
+        let board = Board::from_fen(
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        )
+        .unwrap();
+        let start = Instant::now();
+        let result = search(&board, &BasicEval, 64, Some(Duration::from_millis(500)));
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "search must respect the time limit"
+        );
+        assert!(result.depth < 64, "the time limit must stop the search early");
+        assert!(result.best_move.is_some(), "depth 1 must complete");
+        assert!(result.nodes > 0, "nodes must be counted");
+    }
+
+    #[test]
+    fn test_search_stalemate_at_horizon_is_a_draw() {
+        // White is down material, but 1. Kf7! stalemates Black: no
+        // legal move, not in check (verified with python-chess; it is
+        // the only terminal root move). Depth 1 exercises the
+        // quiescence terminal branch, depth 2 the negamax one.
+        let board = Board::from_fen("7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1").unwrap();
+        for depth in [1, 2] {
+            let result = search(&board, &BasicEval, depth, None);
+            assert_eq!(
+                result.best_move,
+                Some(find_move(&board, 44, 53, None)), // e6f7 Kf7!
+                "Kf7! draws by stalemate, depth {depth}"
+            );
+            assert_eq!(result.score, 0, "horizon stalemate must score 0, depth {depth}");
+        }
+    }
+
+    #[test]
+    fn test_search_quiescence_searches_quiet_evasions_when_in_check() {
+        // 1. Nf6+! forks king and queen: Black is in check and all
+        // four evasions are quiet king moves, after which Nxh7 wins
+        // the queen (verified with python-chess). Standing pat while
+        // in check would miss this entirely. Depth 1 isolates the
+        // quiescence in-check branch.
+        let board = Board::from_fen("6k1/7q/8/3N4/8/8/8/K7 w - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 1, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 35, 45, None)), // d5f6 Nf6+
+            "Nf6+ wins the queen"
+        );
+        // Black's best evasions (Kh8, Kg7) allow Kxh7 recapturing the
+        // knight, so the line nets a queen-for-knight trade: score 0.
+        // Standing pat while in check would score this about -560 and
+        // pick a different move.
+        assert_eq!(result.score, 0, "the queen is traded for the knight after Kh8/Kg7");
+    }
+
+    #[test]
+    fn test_search_time_stop_keeps_last_completed_depth() {
+        // Duration::ZERO makes the deadline already expired, so the
+        // stop fires at the first clock check — pure node count, no
+        // wall clock. The result must equal a fresh search at the
+        // completed depth, not a partial deeper iteration.
+        let board = Board::from_fen("7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1").unwrap();
+        let limited = search(&board, &BasicEval, 64, Some(Duration::ZERO));
+        assert!(
+            limited.depth >= 1,
+            "depth 1 must complete before the first clock check"
+        );
+        assert!(limited.depth < 64, "the stop must fire before max_depth");
+        let full = search(&board, &BasicEval, limited.depth, None);
+        assert_eq!(
+            limited.best_move, full.best_move,
+            "a stopped search keeps the completed depth's move"
+        );
+        assert_eq!(
+            limited.score, full.score,
+            "a stopped search keeps the completed depth's score"
+        );
+    }
+
+    #[test]
+    fn test_search_pruning_and_ordering_reduce_nodes() {
+        // Measured at depth 3 with the current eval and ordering:
+        // about 112 nodes with alpha-beta + MVV-LVA, about 1092 with
+        // ordering disabled, about 3164 with pruning disabled
+        // (full-window minimax). The bound sits between; re-measure
+        // if the eval or ordering change.
+        let board = Board::from_fen("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        let result = search(&board, &BasicEval, 3, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 28, 35, None)), // e4d5
+            "search must win the hanging queen"
+        );
+        assert!(
+            result.nodes < 1000,
+            "alpha-beta + MVV-LVA must prune; got {} nodes",
+            result.nodes
+        );
     }
 
     // ---- Perft ----
