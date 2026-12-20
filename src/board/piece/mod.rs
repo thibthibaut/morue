@@ -83,7 +83,7 @@ fn generate_pawn_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
     // Let's see what is just in front of us
     let target_square = square + direction_offset;
     // Break if we are on the last rank
-    if target_square < 0 || target_square >= 64 {
+    if !(0..64).contains(&target_square) {
         return;
     }
 
@@ -108,7 +108,7 @@ fn generate_pawn_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
     for capture_square in [target_square - 1, target_square + 1] {
         // Check boundaries: the capture square must be on the board and on
         // an adjacent file (no wrapping around the files)
-        if capture_square < 0 || capture_square >= 64 {
+        if !(0..64).contains(&capture_square) {
             continue;
         }
         if (capture_square % 8 - file).abs() != 1 {
@@ -172,13 +172,13 @@ fn generate_knight_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<
         let target_square = square + offset;
 
         // Skip squares that are not on the board
-        if target_square < 0 || target_square >= 64 {
+        if !(0..64).contains(&target_square) {
             continue;
         }
 
         match board.pieces[target_square as usize] {
             // Skip if the piece is of the same color
-            Some(target_piece) if target_piece.color == p.color => continue,
+            Some(target_piece) if target_piece.color == p.color => {}
             // The square is free or holds an enemy piece: capture
             _ => moves.push(Move::new(square, target_square)),
         }
@@ -189,7 +189,7 @@ fn explore_direction(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move
     let mut target_square = square + step;
     let mut previous_file = square % 8;
 
-    while target_square >= 0 && target_square < 64 {
+    while (0..64).contains(&target_square) {
         // Stop when we wrap-around the files
         if (previous_file == 0 && (target_square % 8) == 7)
             || (previous_file == 7 && (target_square % 8) == 0)
@@ -203,14 +203,12 @@ fn explore_direction(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move
                 // Create a capture move
                 moves.push(Move::new(square, target_square));
                 break;
-            } else {
-                // We hit a friend piece we need to stop here
-                break;
             }
-        } else {
-            // The square is free we can go
-            moves.push(Move::new(square, target_square));
+            // We hit a friend piece we need to stop here
+            break;
         }
+        // The square is free we can go
+        moves.push(Move::new(square, target_square));
         target_square += step;
     }
 }
@@ -243,7 +241,7 @@ fn generate_king_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
         let target_square = square + offset;
 
         // Skip squares that are not on the board
-        if target_square < 0 || target_square >= 64 {
+        if !(0..64).contains(&target_square) {
             continue;
         }
 
@@ -255,7 +253,7 @@ fn generate_king_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
 
         match board.pieces[target_square as usize] {
             // Skip if the piece is of the same color
-            Some(target_piece) if target_piece.color == p.color => continue,
+            Some(target_piece) if target_piece.color == p.color => {}
             // The square is free or holds an enemy piece: capture
             _ => moves.push(Move::new(square, target_square)),
         }

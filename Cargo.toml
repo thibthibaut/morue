@@ -5,3 +5,24 @@ authors = ["Thibaut Vercueil <etherlumi@tuta.io>"]
 edition = "2021"
 
 [dependencies]
+
+[lints.clippy]
+# Panic prevention (tests exempt via clippy.toml)
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+todo = "deny"
+exit = "deny"
+string_slice = "deny"
+unchecked_time_subtraction = "deny"
+# Mechanical style wins (cherry-picked from pedantic)
+manual_range_contains = "deny"
+uninlined_format_args = "deny"
+unreadable_literal = "deny"
+ignore_without_reason = "deny"
+stable_sort_primitive = "deny"
+redundant_else = "deny"
+needless_continue = "deny"

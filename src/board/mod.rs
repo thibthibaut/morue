@@ -63,7 +63,7 @@ impl Board {
                     x => {
                         // Blank squares: a digit from 1 to 8
                         match x.to_digit(10) {
-                            Some(n) if n >= 1 && n <= 8 => {
+                            Some(n) if (1..=8).contains(&n) => {
                                 file += n as usize;
                                 continue;
                             }
@@ -174,8 +174,13 @@ impl Board {
         }
 
         let new_board = self.make_move(m);
-        let king_square = new_board.king_square(self.turn);
-        !new_board.is_square_attacked(king_square, self.turn.opposite())
+        match new_board.king_square(self.turn) {
+            Some(king_square) => {
+                !new_board.is_square_attacked(king_square, self.turn.opposite())
+            }
+            // A position without a king is invalid: no move is legal
+            None => false,
+        }
     }
 
     // The color of the side to move
@@ -183,19 +188,16 @@ impl Board {
         self.turn
     }
 
-    // Find the square of the king of the given color
-    pub fn king_square(&self, color: Color) -> i32 {
+    // Find the square of the king of the given color, if present
+    pub fn king_square(&self, color: Color) -> Option<i32> {
         for (square, piece) in self.pieces.iter().enumerate() {
             if let Some(p) = piece {
                 if p.color == color && p.kind == Kind::King {
-                    return square as i32;
+                    return Some(square as i32);
                 }
             }
         }
-        panic!(
-            "No {} king on the board",
-            if color == Color::White { "white" } else { "black" }
-        );
+        None
     }
 
     // Check whether a square is attacked by any piece of the given color.
@@ -210,7 +212,7 @@ impl Board {
         let mut target = square + step;
         let mut previous_file = square % 8;
 
-        while target >= 0 && target < 64 {
+        while (0..64).contains(&target) {
             // Stop when we wrap around the files
             if (previous_file == 0 && target % 8 == 7)
                 || (previous_file == 7 && target % 8 == 0)
@@ -237,9 +239,9 @@ impl Board {
         // Pawn attacks: a pawn attacks one rank ahead of it, so look one
         // rank behind the square for attacking pawns
         let pawn_rank = rank - by_color.forward_offset() / 8;
-        if pawn_rank >= 0 && pawn_rank < 8 {
+        if (0..8).contains(&pawn_rank) {
             for pawn_file in [file - 1, file + 1] {
-                if pawn_file >= 0 && pawn_file < 8 {
+                if (0..8).contains(&pawn_file) {
                     let s = pawn_rank * 8 + pawn_file;
                     if let Some(p) = self.pieces[s as usize] {
                         if p.color == by_color && p.kind == Kind::Pawn {
@@ -263,7 +265,7 @@ impl Board {
         ] {
             let f = file + df;
             let r = rank + dr;
-            if f >= 0 && f < 8 && r >= 0 && r < 8 {
+            if (0..8).contains(&f) && (0..8).contains(&r) {
                 let s = r * 8 + f;
                 if let Some(p) = self.pieces[s as usize] {
                     if p.color == by_color && p.kind == Kind::Knight {
@@ -281,7 +283,7 @@ impl Board {
                 }
                 let f = file + df;
                 let r = rank + dr;
-                if f >= 0 && f < 8 && r >= 0 && r < 8 {
+                if (0..8).contains(&f) && (0..8).contains(&r) {
                     let s = r * 8 + f;
                     if let Some(p) = self.pieces[s as usize] {
                         if p.color == by_color && p.kind == Kind::King {
@@ -315,7 +317,9 @@ impl Board {
     // diagonally to the en passant square, with an enemy pawn just
     // behind it
     pub fn is_en_passant(&self, m: &Move) -> bool {
-        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
+        let Some(piece) = self.pieces[m.start() as usize] else {
+            return false;
+        };
         if piece.kind != Kind::Pawn
             || self.pieces[m.target() as usize].is_some()
             || (m.start() % 8) == (m.target() % 8)
@@ -326,7 +330,7 @@ impl Board {
 
         // The captured pawn must sit just behind the target square
         let captured_square = m.target() - piece.color.forward_offset();
-        if captured_square < 0 || captured_square >= 64 {
+        if !(0..64).contains(&captured_square) {
             return false;
         }
         match self.pieces[captured_square as usize] {
@@ -342,7 +346,9 @@ impl Board {
 
     // Check whether a move is a castling move: the king moving two squares
     pub fn is_castling(&self, m: &Move) -> bool {
-        let piece = self.pieces[m.start() as usize].expect("No piece on the start square");
+        let Some(piece) = self.pieces[m.start() as usize] else {
+            return false;
+        };
         piece.kind == Kind::King && (m.target() - m.start()).abs() == 2
     }
 
@@ -354,7 +360,10 @@ impl Board {
         let start = m.start();
         let target = m.target();
 
-        let piece = board.pieces[start as usize].expect("No piece on the start square");
+        let Some(piece) = board.pieces[start as usize] else {
+            // Invalid move: no piece on the start square, board unchanged
+            return board;
+        };
         let captured_piece = board.pieces[target as usize];
 
         let is_pawn = piece.kind == Kind::Pawn;
@@ -384,16 +393,19 @@ impl Board {
                 (start - 4, start - 1) // Long side
             };
             assert!(
-                rook_start >= 0 && rook_start < 64 && rook_target >= 0 && rook_target < 64,
+                (0..64).contains(&rook_start) && (0..64).contains(&rook_target),
                 "Invalid castling move"
             );
-            let rook = board.pieces[rook_start as usize].expect("No rook on the castling square");
-            assert!(
-                rook.kind == Kind::Rook && rook.color == piece.color,
-                "Castling square does not hold a friendly rook"
-            );
-            board.pieces[rook_target as usize] = Some(rook);
-            board.pieces[rook_start as usize] = None;
+            // The move generator only emits castling when the rook is on
+            // its starting square, so this always succeeds for real moves
+            if let Some(rook) = board.pieces[rook_start as usize] {
+                assert!(
+                    rook.kind == Kind::Rook && rook.color == piece.color,
+                    "Castling square does not hold a friendly rook"
+                );
+                board.pieces[rook_target as usize] = Some(rook);
+                board.pieces[rook_start as usize] = None;
+            }
         }
 
         // Update the castling rights
@@ -531,7 +543,7 @@ impl Board {
                 if square == " " {
                     print!("{:^3}│", file + 8 * rank);
                 } else {
-                    print!(" {} │", square);
+                    print!(" {square} │");
                 }
             } // end iteration thru files
             if rank > 0 {
@@ -591,7 +603,7 @@ fn piece_to_char(piece: Piece) -> char {
 fn square_to_algebraic(square: i32) -> String {
     let file = (b'a' + (square % 8) as u8) as char;
     let rank = square / 8 + 1;
-    format!("{}{}", file, rank)
+    format!("{file}{rank}")
 }
 
 fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str> {

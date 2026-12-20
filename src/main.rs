@@ -81,20 +81,21 @@ fn perft_stats(board: &Board, depth: u32) -> PerftStats {
 
             // Check statistics on the resulting board
             let new_board = board.make_move(m);
-            let king_square = new_board.king_square(new_board.turn());
-            let attackers = new_board.attackers_to(king_square, board.turn());
-            if !attackers.is_empty() {
-                stats.checks += 1;
-                // A discovery check is delivered by a piece other than
-                // the one that moved
-                if !attackers.contains(&m.target()) {
-                    stats.discovery_checks += 1;
-                }
-                if attackers.len() >= 2 {
-                    stats.double_checks += 1;
-                }
-                if new_board.generate_legal_moves().is_empty() {
-                    stats.checkmates += 1;
+            if let Some(king_square) = new_board.king_square(new_board.turn()) {
+                let attackers = new_board.attackers_to(king_square, board.turn());
+                if !attackers.is_empty() {
+                    stats.checks += 1;
+                    // A discovery check is delivered by a piece other than
+                    // the one that moved
+                    if !attackers.contains(&m.target()) {
+                        stats.discovery_checks += 1;
+                    }
+                    if attackers.len() >= 2 {
+                        stats.double_checks += 1;
+                    }
+                    if new_board.generate_legal_moves().is_empty() {
+                        stats.checkmates += 1;
+                    }
                 }
             }
         }
@@ -111,11 +112,17 @@ fn perft_stats(board: &Board, depth: u32) -> PerftStats {
 
 fn main() {
     let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-    let board = Board::from_fen(fen).unwrap();
+    let board = match Board::from_fen(fen) {
+        Ok(board) => board,
+        Err(e) => {
+            eprintln!("Invalid FEN: {e}");
+            return;
+        }
+    };
 
     let moves = board.generate_legal_moves();
     for m in &moves {
-        println!("{:#?}", m);
+        println!("{m:#?}");
     }
     println!("{} legal moves", moves.len());
 
@@ -154,7 +161,7 @@ mod tests {
     // pseudo-legal moves for the mirrored position.
     fn mirror_fen(fen: &str) -> String {
         let parts: Vec<&str> = fen.split_whitespace().collect();
-        assert_eq!(parts.len(), 6, "Invalid FEN: {}", fen);
+        assert_eq!(parts.len(), 6, "Invalid FEN: {fen}");
 
         let pieces = parts[0]
             .split('/')
@@ -192,7 +199,7 @@ mod tests {
     // transform
     fn mirror_fen_horizontal(fen: &str) -> String {
         let parts: Vec<&str> = fen.split_whitespace().collect();
-        assert_eq!(parts.len(), 6, "Invalid FEN: {}", fen);
+        assert_eq!(parts.len(), 6, "Invalid FEN: {fen}");
 
         let pieces = parts[0]
             .split('/')
@@ -218,7 +225,7 @@ mod tests {
             let file = chars.next().unwrap();
             let rank = chars.next().unwrap();
             let mirrored_file = (b'h' - (file as u8 - b'a')) as char;
-            format!("{}{}", mirrored_file, rank)
+            format!("{mirrored_file}{rank}")
         };
 
         format!(
@@ -237,8 +244,7 @@ mod tests {
             .find(|m| m.start() == start && m.target() == target && m.promotion() == promotion)
             .unwrap_or_else(|| {
                 panic!(
-                    "Move {} -> {} (promotion {:?}) not found in the generated moves",
-                    start, target, promotion
+                    "Move {start} -> {target} (promotion {promotion:?}) not found in the generated moves"
                 )
             })
     }
@@ -248,9 +254,7 @@ mod tests {
         assert_eq!(
             perft_stats(&board, depth),
             expected,
-            "perft stats mismatch for {} at depth {}",
-            fen,
-            depth
+            "perft stats mismatch for {fen} at depth {depth}"
         );
     }
 
@@ -663,14 +667,12 @@ mod tests {
             assert_eq!(
                 board.generate_pseudo_legal_moves().len(),
                 mirrored.generate_pseudo_legal_moves().len(),
-                "The mirrored position should generate the same moves: {}",
-                fen
+                "The mirrored position should generate the same moves: {fen}"
             );
             assert_eq!(
                 board.generate_legal_moves().len(),
                 mirrored.generate_legal_moves().len(),
-                "The mirrored position should generate the same legal moves: {}",
-                fen
+                "The mirrored position should generate the same legal moves: {fen}"
             );
         }
     }
@@ -1068,7 +1070,7 @@ mod tests {
         assert_eq!(perft(&board, 1), 20);
         assert_eq!(perft(&board, 2), 400);
         assert_eq!(perft(&board, 3), 8902);
-        assert_eq!(perft(&board, 4), 197281);
+        assert_eq!(perft(&board, 4), 197_281);
     }
 
     #[test]
@@ -1108,18 +1110,18 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // slow in debug mode, see the note below on running deep tests
+    #[ignore = "slow in debug mode"] // see the note below on running deep tests
     fn test_perft_starting_pos_depth_5() {
         let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
         let board = Board::from_fen(fen).unwrap();
-        assert_eq!(perft(&board, 5), 4865609);
+        assert_eq!(perft(&board, 5), 4_865_609);
         // Stats from the wiki table, whose counting conventions were
         // calibrated against it (see the stats tests above)
         check_stats(
             fen,
             5,
             PerftStats {
-                nodes: 4865609,
+                nodes: 4_865_609,
                 captures: 82719,
                 en_passant: 258,
                 checks: 27351,
@@ -1134,17 +1136,17 @@ mod tests {
     // cargo test -- --ignored (add --release for speed)
 
     #[test]
-    #[ignore]
+    #[ignore = "slow in debug mode"]
     fn test_perft_kiwipete_depth_4() {
         // From the wiki table
         check_stats(
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
             4,
             PerftStats {
-                nodes: 4085603,
-                captures: 757163,
+                nodes: 4_085_603,
+                captures: 757_163,
                 en_passant: 1929,
-                castles: 128013,
+                castles: 128_013,
                 promotions: 15172,
                 checks: 25523,
                 discovery_checks: 42,
@@ -1155,14 +1157,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "slow in debug mode"]
     fn test_perft_position_3_depth_5() {
         // Cross-checked against python-chess
         check_stats(
             "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
             5,
             PerftStats {
-                nodes: 674624,
+                nodes: 674_624,
                 captures: 52051,
                 en_passant: 1165,
                 checks: 52950,
@@ -1174,7 +1176,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "slow in debug mode"]
     fn test_perft_position_4_depth_4() {
         // The discovery check count is cross-checked against python-chess
         // (the wiki table has no such column here)
@@ -1182,8 +1184,8 @@ mod tests {
             "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
             4,
             PerftStats {
-                nodes: 422333,
-                captures: 131393,
+                nodes: 422_333,
+                captures: 131_393,
                 castles: 7795,
                 promotions: 60032,
                 checks: 15492,
@@ -1195,19 +1197,19 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "slow in debug mode"]
     fn test_perft_position_5_depth_4() {
         // Nodes only, cross-checked against python-chess
         let board = Board::from_fen("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8").unwrap();
-        assert_eq!(perft(&board, 4), 2103487);
+        assert_eq!(perft(&board, 4), 2_103_487);
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "slow in debug mode"]
     fn test_perft_position_6_depth_4() {
         // Nodes only, cross-checked against python-chess
         let board = Board::from_fen("r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10").unwrap();
-        assert_eq!(perft(&board, 4), 3894594);
+        assert_eq!(perft(&board, 4), 3_894_594);
     }
 
     // ---- Perft statistics ----
@@ -1233,7 +1235,7 @@ mod tests {
             fen,
             4,
             PerftStats {
-                nodes: 197281,
+                nodes: 197_281,
                 captures: 1576,
                 checks: 469,
                 checkmates: 8,
@@ -1394,10 +1396,7 @@ mod tests {
                     assert_eq!(
                         board.attackers_to(square, color).is_empty(),
                         !board.is_square_attacked(square, color),
-                        "attackers_to/is_square_attacked disagree on {} square {} {:?}",
-                        fen,
-                        square,
-                        color
+                        "attackers_to/is_square_attacked disagree on {fen} square {square} {color:?}"
                     );
                 }
             }
@@ -1406,13 +1405,13 @@ mod tests {
         // Hand-computed attacker sets
         let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
         let mut attackers = board.attackers_to(20, Color::White); // e3
-        attackers.sort();
+        attackers.sort_unstable();
         assert_eq!(attackers, vec![11, 13]); // the d2 and f2 pawns
 
         // Double check: two rooks attack the king on e1
         let board = Board::from_fen("k3r3/8/8/8/8/8/8/R2rK2R w KQ - 0 1").unwrap();
         let mut attackers = board.attackers_to(4, Color::Black); // e1
-        attackers.sort();
+        attackers.sort_unstable();
         assert_eq!(attackers, vec![3, 60]); // the d1 and e8 rooks
     }
 
@@ -1455,8 +1454,8 @@ mod tests {
     #[test]
     fn test_king_square() {
         let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
-        assert_eq!(board.king_square(Color::White), 4); // e1
-        assert_eq!(board.king_square(Color::Black), 60); // e8
+        assert_eq!(board.king_square(Color::White), Some(4)); // e1
+        assert_eq!(board.king_square(Color::Black), Some(60)); // e8
     }
 
     #[test]
@@ -1479,8 +1478,7 @@ mod tests {
         for fen in invalid {
             assert!(
                 Board::from_fen(fen).is_err(),
-                "Expected Err for invalid FEN: {}",
-                fen
+                "Expected Err for invalid FEN: {fen}"
             );
         }
     }
@@ -1499,14 +1497,12 @@ mod tests {
             assert_eq!(
                 board.generate_pseudo_legal_moves().len(),
                 mirrored.generate_pseudo_legal_moves().len(),
-                "The horizontally mirrored position should generate the same moves: {}",
-                fen
+                "The horizontally mirrored position should generate the same moves: {fen}"
             );
             assert_eq!(
                 board.generate_legal_moves().len(),
                 mirrored.generate_legal_moves().len(),
-                "The horizontally mirrored position should generate the same legal moves: {}",
-                fen
+                "The horizontally mirrored position should generate the same legal moves: {fen}"
             );
         }
     }
