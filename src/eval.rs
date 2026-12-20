@@ -5,7 +5,9 @@
 
 use crate::board::{Board, Color, Kind};
 
-// Evaluate a position in centipawns from White's perspective
+// Evaluate a position in centipawns from White's perspective.
+// The search works from the side-to-move perspective (negamax), so it
+// must negate this score when it is Black's turn.
 pub trait Evaluate {
     fn evaluate(&self, board: &Board) -> i32;
 }
@@ -30,8 +32,10 @@ impl Evaluate for BasicEval {
     }
 }
 
-// Classic material values in centipawns. Both sides always have their
-// king, so the king value cancels out; it just has to dominate the rest.
+// Classic material values in centipawns. In a legal game both sides
+// have their king, so the king value cancels out; it just has to
+// dominate the rest. from_fen does not enforce this: a kingless
+// position simply scores without a king.
 fn material_value(kind: Kind) -> i32 {
     match kind {
         Kind::Pawn => 100,
@@ -49,6 +53,8 @@ fn material_value(kind: Kind) -> i32 {
 // piece on square s reads the table at the vertically mirrored square
 // s ^ 56; a black piece reads it at s directly, because its mirror image
 // is the white square the table describes.
+// square must be a valid board square (0..64); the only caller iterates
+// the board's squares.
 fn piece_square_value(kind: Kind, square: i32, color: Color) -> i32 {
     let table = match kind {
         Kind::Pawn => &PAWN_TABLE,

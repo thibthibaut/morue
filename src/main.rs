@@ -1073,15 +1073,15 @@ mod tests {
         // black mirror image with the same value
         let board =
             Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 0);
+        assert_eq!(BasicEval.evaluate(&board), 0, "startpos must evaluate to 0");
     }
 
     #[test]
     fn test_eval_material() {
-        // White has an extra rook on a8, whose piece-square bonus is 0;
-        // the kings cancel out (same table value on e1 and e8)
-        let board = Board::from_fen("R3k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 500);
+        // White has an extra rook on a1, whose piece-square bonus is 0;
+        // the kings cancel out (both read KING_TABLE[60] = 0)
+        let board = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 500, "eval of king + rook vs king");
     }
 
     #[test]
@@ -1091,12 +1091,12 @@ mod tests {
             Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
         let e4 = find_move(&board, 12, 28, None);
         let board = board.make_move(&e4);
-        assert_eq!(BasicEval.evaluate(&board), 40);
+        assert_eq!(BasicEval.evaluate(&board), 40, "eval after 1. e4");
 
         // 1. e4 e5 is symmetric again
         let e5 = find_move(&board, 52, 36, None);
         let board = board.make_move(&e5);
-        assert_eq!(BasicEval.evaluate(&board), 0);
+        assert_eq!(BasicEval.evaluate(&board), 0, "eval after 1. e4 e5");
     }
 
     #[test]
@@ -1118,6 +1118,123 @@ mod tests {
                 "Eval mirror symmetry failed for {fen}"
             );
         }
+    }
+
+    #[test]
+    fn test_eval_piece_values() {
+        // Bare kings plus one white piece. The kings cancel (both read
+        // KING_TABLE[60] = 0), so each case pins one material value and
+        // one table entry, including the table orientation
+        let cases = [
+            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325), // N b3: 320 + 5
+            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10
+            ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 505),  // R d1: 500 + 5
+            ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 905), // Q b3: 900 + 5
+            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5
+            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 105),  // P a2: 100 + 5
+        ];
+        for (fen, expected) in cases {
+            let board = Board::from_fen(fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), expected, "eval mismatch for {fen}");
+        }
+
+        // The king case pins the king table: K g1 reads +30, K e8 reads 0
+        let board = Board::from_fen("4k3/8/8/8/8/8/8/6K1 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 30, "eval mismatch for the king case");
+
+        // The black mirror of the knight case pins black direct indexing
+        let board = Board::from_fen("4k3/8/1n6/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -325, "eval mismatch for black knight");
+    }
+
+    #[test]
+    fn test_eval_capture() {
+        // Symmetric pawns: eval 0. After exd5 the white pawn sits on d5
+        // (piece-square bonus +25) and the black pawn is gone
+        let board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "eval before the capture");
+        let board = board.make_move(&find_move(&board, 28, 35, None)); // e4d5
+        assert_eq!(BasicEval.evaluate(&board), 125, "eval after exd5");
+    }
+
+    #[test]
+    fn test_eval_promotion() {
+        // White pawn on c7 (bonus +50); the kings net +50 (K h1: +20,
+        // k a1: -30)
+        let board = Board::from_fen("8/2P5/8/8/8/8/8/k6K w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 200, "eval before promotion");
+        let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
+        assert_eq!(BasicEval.evaluate(&queen), 940, "eval after c8=Q");
+        let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight)));
+        assert_eq!(BasicEval.evaluate(&knight), 340, "eval after c8=N");
+
+        // The black mirror: pawn on c2, kings net -50
+        let board = Board::from_fen("K6k/8/8/8/8/8/2p5/8 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -200, "eval before black promotion");
+        let queen = board.make_move(&find_move(&board, 10, 2, Some(Kind::Queen)));
+        assert_eq!(BasicEval.evaluate(&queen), -940, "eval after c1=Q");
+    }
+
+    #[test]
+    fn test_eval_castling() {
+        // Symmetric rooks and kings: eval 0
+        let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "eval before castling");
+
+        // O-O: K g1 (+30) and R f1 (+0); O-O-O: K c1 (+10) and R d1 (+5)
+        let short = board.make_move(&find_move(&board, 4, 6, None));
+        assert_eq!(BasicEval.evaluate(&short), 30, "eval after O-O");
+        let long = board.make_move(&find_move(&board, 4, 2, None));
+        assert_eq!(BasicEval.evaluate(&long), 15, "eval after O-O-O");
+
+        // Black castling mirrors the scores
+        let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
+        let short = board.make_move(&find_move(&board, 60, 62, None));
+        assert_eq!(BasicEval.evaluate(&short), -30, "eval after black O-O");
+        let long = board.make_move(&find_move(&board, 60, 58, None));
+        assert_eq!(BasicEval.evaluate(&long), -15, "eval after black O-O-O");
+    }
+
+    #[test]
+    fn test_eval_en_passant() {
+        // White pawn e5 (+25), black pawn d5 (-20); kings net +50
+        // (K a1: +20, k h1: -30)
+        let board = Board::from_fen("8/8/8/3pP3/8/8/8/K6k w - d6 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 55, "eval before en passant");
+        // exd6 e.p. removes the black pawn on d5 and lands on d6 (+30)
+        let board = board.make_move(&find_move(&board, 36, 43, None));
+        assert_eq!(BasicEval.evaluate(&board), 180, "eval after en passant");
+    }
+
+    #[test]
+    fn test_eval_turn_independence_and_kingless() {
+        // The eval ignores the side to move: same position, both turns
+        for turn in ["w", "b"] {
+            let fen = format!("4k3/8/8/3N4/4P3/8/8/4K3 {turn} - - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            // N d5: 320 + 20, P e4: 100 + 20, kings cancel
+            assert_eq!(BasicEval.evaluate(&board), 460, "eval mismatch for {fen}");
+        }
+
+        // Kingless positions score without a king; the king material
+        // simply does not cancel
+        let board = Board::from_fen("8/8/8/8/8/8/8/R6R w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 1000, "eval of two white rooks");
+        let board = Board::from_fen("4k3/8/8/8/8/8/8/R7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -19_500, "eval with only a black king");
+    }
+
+    #[test]
+    fn test_eval_quiet_middlegame() {
+        // Ruy Lopez after 1. e4 e5 2. Nf3 Nc6 3. Bb5, black to move.
+        // Hand-computed from the tables: the e-pawn and knight moves
+        // cancel out symmetrically, and the bishop f1 -> b5 gains +15
+        // (f1: -10, b5: +5)
+        let board = Board::from_fen(
+            "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+        )
+        .unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 15, "eval of the Ruy Lopez position");
     }
 
     // ---- Perft ----
