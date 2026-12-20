@@ -431,14 +431,15 @@ impl Board {
         // any other move clears it
         board.en_passant = is_double_push.then_some((start + target) / 2);
 
-        // Update the move counters
+        // Update the move counters (saturating: an absurd FEN counter
+        // must not overflow and panic the main thread)
         board.halfmove_clock = if is_pawn || capture {
             0
         } else {
-            board.halfmove_clock + 1
+            board.halfmove_clock.saturating_add(1)
         };
         if self.turn == Color::Black {
-            board.fullmove_number += 1;
+            board.fullmove_number = board.fullmove_number.saturating_add(1);
         }
 
         board.turn = self.turn.opposite();

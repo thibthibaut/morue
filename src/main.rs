@@ -1620,13 +1620,35 @@ mod tests {
             "missing clock falls back to the fail-safe"
         );
 
-        // Explicit depth wins over the clock allocation
+        // UCI bounds combine: depth and clock stop at whichever first
         let params =
             uci::parse_go("go depth 5 wtime 300000 btime 300000", Color::White).unwrap();
         assert_eq!(
             (params.max_depth, params.time_limit),
+            (5, Some(Duration::from_millis(15000))),
+            "depth and clock combine"
+        );
+        // An explicit depth alone bounds the search: no fail-safe
+        let params = uci::parse_go("go depth 5 nodes 100", Color::White).unwrap();
+        assert_eq!(
+            (params.max_depth, params.time_limit),
             (5, None),
-            "explicit depth ignores clocks"
+            "depth alone needs no fail-safe"
+        );
+        // Flag-like keywords do not eat the following keyword
+        let params =
+            uci::parse_go("go ponder wtime 300000 btime 300000", Color::White).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(15000)),
+            "ponder does not consume wtime"
+        );
+        // Absurd values are clamped so the deadline cannot overflow
+        let params = uci::parse_go("go movetime 99999999999", Color::White).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(3_600_000)),
+            "movetime clamped to one hour"
         );
 
         // Only unsupported parameters: fail-safe bounded search

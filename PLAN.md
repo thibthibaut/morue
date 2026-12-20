@@ -33,8 +33,12 @@ the engine. The engine binary speaks UCI for local testing and lichess.
 
 ## Phase 4 — Early playable milestone
 
-- [ ] Full legal games via UCI (BasicEval + alpha-beta)
-- [ ] Local matches vs baselines (random, greedy) with win rates
+- [x] Full legal games via UCI (BasicEval + alpha-beta) — 50+ games
+      refereed by python-chess (tools/match.py), zero illegal moves,
+      crashes or timeouts
+- [x] Local matches vs baselines (random, greedy) with win rates —
+      100% vs random (18/18) and vs greedy (36/36) at 100ms/move, all
+      by checkmate; self-play draws by fivefold repetition
 - [ ] Optional early lichess deployment via lichess-bot (external tool)
 
 ## Phase 5 — Neural evaluation (data + architecture decided when we get here)

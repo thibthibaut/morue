@@ -185,6 +185,42 @@ fn stop_interrupts_infinite_search() {
 }
 
 #[test]
+fn malformed_go_still_answers() {
+    // A malformed `go` must not leave the client waiting: an info
+    // string explains the rejection and a bounded search still
+    // produces a bestmove
+    let mut engine = spawn_engine();
+    engine.send("position startpos");
+    engine.send("go depth abc");
+    let lines = engine.read_until("bestmove ", Duration::from_secs(10));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("info string invalid go command")),
+        "info string in {lines:?}"
+    );
+    assert_eq!(
+        Engine::bestmove_count(&lines),
+        1,
+        "exactly one bestmove in {lines:?}"
+    );
+    let bestmove = lines
+        .iter()
+        .find(|l| l.starts_with("bestmove "))
+        .expect("a bestmove line");
+    let mv = bestmove
+        .strip_prefix("bestmove ")
+        .expect("prefix checked above")
+        .trim();
+    assert!(
+        STARTPOS_MOVES.contains(&mv),
+        "bestmove {mv:?} is a legal startpos move"
+    );
+
+    engine.quit();
+}
+
+#[test]
 fn new_go_discards_stale_result() {
     let mut engine = spawn_engine();
     engine.send("position startpos");

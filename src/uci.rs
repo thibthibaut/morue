@@ -34,6 +34,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 // client left waiting forever.
 const FAIL_SAFE_MOVETIME_MS: u64 = 100;
 
+// Absurd movetime/clock values are clamped to one hour so the
+// deadline arithmetic in search cannot overflow.
+const MAX_MOVETIME_MS: u64 = 3_600_000;
+
 // Parameters parsed from a `go` command.
 #[derive(Debug)]
 pub(crate) struct GoParams {
@@ -85,13 +89,22 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
                     stop_worker(&mut worker, &result_rx);
                     handle_position(&line, &mut board);
                 }
-                Some("go") => match parse_go(&line, board.turn()) {
-                    Some(params) => {
-                        stop_worker(&mut worker, &result_rx);
-                        worker = Some(spawn_search(&board, &eval, params, &result_tx));
-                    }
-                    None => println!("info string invalid go command: {line}"),
-                },
+                Some("go") => {
+                    let params = match parse_go(&line, board.turn()) {
+                        Some(params) => params,
+                        None => {
+                            println!("info string invalid go command: {line}");
+                            // Answer anyway with a bounded search so the
+                            // client is never left waiting for a bestmove
+                            GoParams {
+                                max_depth: UNLIMITED_DEPTH,
+                                time_limit: Some(Duration::from_millis(FAIL_SAFE_MOVETIME_MS)),
+                            }
+                        }
+                    };
+                    stop_worker(&mut worker, &result_rx);
+                    worker = Some(spawn_search(&board, &eval, params, &result_tx));
+                }
                 Some("stop") => {
                     if let Some(w) = &worker {
                         w.stop.store(true, Ordering::Relaxed);
@@ -184,29 +197,47 @@ fn spawn_search(
 // `position startpos [moves ...]` / `position fen <6 fields> [moves ...]`.
 // Invalid kinds, FENs or king counts leave the board unchanged; an
 // illegal move truncates the list but still commits the position and
-// the valid prefix.
+// the valid prefix. Every rejection prints an info string: a silent
+// truncation would diverge from the client's board without a trace.
 pub(crate) fn handle_position(line: &str, board: &mut Board) {
     let mut parts = line.split_whitespace();
     let _ = parts.next(); // "position"
-    let Some(kind) = parts.next() else { return };
+    let Some(kind) = parts.next() else {
+        println!("info string position: missing startpos or fen");
+        return;
+    };
 
     let mut new_board = match kind {
         "startpos" => match startpos() {
             Some(b) => b,
-            None => return,
+            None => {
+                println!("info string position: invalid built-in startpos");
+                return;
+            }
         },
         "fen" => {
             let fields: Vec<&str> = parts.by_ref().take(6).collect();
             if fields.len() != 6 {
+                println!("info string position: expected 6 FEN fields");
                 return;
             }
             match Board::from_fen(&fields.join(" ")) {
                 // UCI input is untrusted: require exactly one king per side
                 Ok(b) if has_one_king_each(&b) => b,
-                _ => return,
+                Ok(_) => {
+                    println!("info string position: FEN needs exactly one king per side");
+                    return;
+                }
+                Err(e) => {
+                    println!("info string position: invalid FEN: {e}");
+                    return;
+                }
             }
         }
-        _ => return,
+        _ => {
+            println!("info string position: unknown kind {kind}");
+            return;
+        }
     };
 
     if parts.next() == Some("moves") {
@@ -214,13 +245,17 @@ pub(crate) fn handle_position(line: &str, board: &mut Board) {
             match parse_move(&new_board, text) {
                 Some(m) => new_board = new_board.make_move(&m),
                 // Illegal move: ignore the rest of the list
-                None => break,
+                None => {
+                    println!("info string position: illegal move {text}, rest ignored");
+                    break;
+                }
             }
         }
     }
     // The moves list can capture a king (the move generator allows it
     // on illegal input); re-check the invariant before committing
     if !has_one_king_each(&new_board) {
+        println!("info string position: king captured in moves, rejected");
         return;
     }
     *board = new_board;
@@ -247,15 +282,17 @@ fn has_one_king_each(board: &Board) -> bool {
 // A bare `go` or `go infinite` searches until `stop`. Clock
 // parameters get a simple time allocation (a twentieth of the side
 // to move's remaining time; increments ignored until Phase 4).
-// Explicit depth/movetime and `infinite` win over the clock
-// allocation; a `go` carrying only unsupported parameters gets a
-// fail-safe bounded search so the client always receives a bestmove.
+// UCI bounds combine: an explicit depth together with clocks stops at
+// whichever comes first; `movetime` overrides the clock allocation;
+// `infinite` overrides everything. A `go` with no bound we understand
+// (only unsupported parameters) gets a fail-safe bounded search so
+// the client always receives a bestmove.
 pub(crate) fn parse_go(line: &str, turn: Color) -> Option<GoParams> {
     let mut parts = line.split_whitespace();
     let _ = parts.next(); // "go"
     let mut max_depth = UNLIMITED_DEPTH;
-    let mut time_limit = None;
-    let mut explicit = false; // depth or movetime given
+    let mut depth_given = false;
+    let mut movetime: Option<u64> = None;
     let mut infinite = false;
     let mut saw_any = false;
     let mut saw_unknown = false;
@@ -266,42 +303,47 @@ pub(crate) fn parse_go(line: &str, turn: Color) -> Option<GoParams> {
         match token {
             "depth" => {
                 max_depth = parts.next()?.parse().ok()?;
-                explicit = true;
+                depth_given = true;
             }
-            "movetime" => {
-                let ms: u64 = parts.next()?.parse().ok()?;
-                time_limit = Some(Duration::from_millis(ms));
-                explicit = true;
-            }
+            "movetime" => movetime = Some(parts.next()?.parse().ok()?),
             "wtime" => wtime = Some(parts.next()?.parse().ok()?),
             "btime" => btime = Some(parts.next()?.parse().ok()?),
             "infinite" => infinite = true,
-            // Increments and unsupported parameters (nodes, mate,
-            // searchmoves, ponder, ...) provide no time bound alone
-            _ => {
-                let _ = parts.next(); // consume the value, if any
+            // Value-taking keywords we do not support: consume the
+            // value so it is not mistaken for a keyword
+            "winc" | "binc" | "nodes" | "mate" | "movestogo" => {
+                let _ = parts.next();
                 saw_unknown = true;
             }
+            // Flag-like or unknown keywords: consume nothing, so a
+            // following keyword is still parsed
+            _ => saw_unknown = true,
         }
     }
-    if !explicit && !infinite {
-        if wtime.is_some() || btime.is_some() {
-            // Simple clock allocation, refined in Phase 4
-            let remaining = match turn {
-                Color::White => wtime,
-                Color::Black => btime,
-            };
-            let ms = match remaining {
-                Some(ms) => ms / 20,
-                None => FAIL_SAFE_MOVETIME_MS,
-            };
-            time_limit = Some(Duration::from_millis(ms));
-        } else if saw_any && saw_unknown {
-            time_limit = Some(Duration::from_millis(FAIL_SAFE_MOVETIME_MS));
-        }
-        // Otherwise bare `go`: unlimited, the client ends the search
-        // with `stop`
-    }
+    // Clamp absurd values so the deadline arithmetic cannot overflow
+    let clamp = |ms: u64| ms.min(MAX_MOVETIME_MS);
+    let time_limit = if infinite {
+        None // the client ends the search with `stop`
+    } else if let Some(ms) = movetime {
+        Some(Duration::from_millis(clamp(ms)))
+    } else if wtime.is_some() || btime.is_some() {
+        // Simple clock allocation, refined in Phase 4; applies
+        // alongside an explicit depth
+        let remaining = match turn {
+            Color::White => wtime,
+            Color::Black => btime,
+        };
+        let ms = match remaining {
+            Some(ms) => clamp(ms) / 20,
+            None => FAIL_SAFE_MOVETIME_MS,
+        };
+        Some(Duration::from_millis(ms))
+    } else if saw_any && saw_unknown && !depth_given {
+        // No bound among the parameters we understand: fail safe
+        Some(Duration::from_millis(FAIL_SAFE_MOVETIME_MS))
+    } else {
+        None // bare `go`, or an explicit depth alone
+    };
     Some(GoParams {
         max_depth,
         time_limit,

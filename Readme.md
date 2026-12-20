@@ -35,3 +35,12 @@ cargo clippy         # lint (strict: no unwrap/panic outside tests)
 ```
 
 The engine has zero dependencies. See PLAN.md for the roadmap.
+
+`tools/match.py` plays full matches against baselines (random,
+greedy material-grabber, or the engine itself) with python-chess as
+the referee — every move validated, games ended by the rules:
+
+```bash
+cargo build --release
+uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent greedy --games 8
+```
