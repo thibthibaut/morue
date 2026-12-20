@@ -8,9 +8,9 @@ the engine. The engine binary speaks UCI for local testing and lichess.
 
 ## Phase 1 — Basic evaluation behind a trait
 
-- [ ] `Evaluate` trait: centipawns from White's perspective
-- [ ] `BasicEval`: material values + piece-square tables
-- [ ] Tests: startpos zero, material, mirror symmetry, eval after 1.e4
+- [x] `Evaluate` trait: centipawns from White's perspective
+- [x] `BasicEval`: material values + piece-square tables
+- [x] Tests: startpos zero, material, mirror symmetry, eval after 1.e4
 
 ## Phase 2 — Classic alpha-beta search
 

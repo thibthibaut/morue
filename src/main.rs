@@ -1,5 +1,8 @@
 mod board;
+mod eval;
+
 use board::*;
+use eval::*;
 
 // Count the leaf nodes in the move tree at the given depth.
 // Used to validate the move generator against known perft values.
@@ -127,6 +130,8 @@ fn main() {
     println!("{} legal moves", moves.len());
 
     board.display();
+
+    println!("static eval: {}", BasicEval.evaluate(&board));
 
     println!("perft(3): {}", perft(&board, 3));
 
@@ -1058,6 +1063,61 @@ mod tests {
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
         assert!(board.is_square_attacked(63, Color::White)); // h8, by the a1 bishop
         assert!(!board.is_square_attacked(7, Color::White)); // h1
+    }
+
+    // ---- Static evaluation ----
+
+    #[test]
+    fn test_eval_startpos_is_zero() {
+        // The starting position is symmetric: every white piece has a
+        // black mirror image with the same value
+        let board =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0);
+    }
+
+    #[test]
+    fn test_eval_material() {
+        // White has an extra rook on a8, whose piece-square bonus is 0;
+        // the kings cancel out (same table value on e1 and e8)
+        let board = Board::from_fen("R3k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 500);
+    }
+
+    #[test]
+    fn test_eval_after_pawn_moves() {
+        // 1. e4 gains 40 centipawns of piece-square bonus (e2: -20, e4: +20)
+        let board =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        let e4 = find_move(&board, 12, 28, None);
+        let board = board.make_move(&e4);
+        assert_eq!(BasicEval.evaluate(&board), 40);
+
+        // 1. e4 e5 is symmetric again
+        let e5 = find_move(&board, 52, 36, None);
+        let board = board.make_move(&e5);
+        assert_eq!(BasicEval.evaluate(&board), 0);
+    }
+
+    #[test]
+    fn test_eval_mirror_symmetry() {
+        // A color-mirrored position must evaluate to the negated score
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+            "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "Eval mirror symmetry failed for {fen}"
+            );
+        }
     }
 
     // ---- Perft ----

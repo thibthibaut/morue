@@ -14,7 +14,7 @@ struct CastlingRights {
 #[derive(Clone, Debug)]
 pub struct Board {
     // The board is 64 squares containing a piece or not
-    pieces: [Option<Piece>; 64],
+    pub(crate) pieces: [Option<Piece>; 64],
 
     turn: Color,
     white_castling_rights: CastlingRights,
