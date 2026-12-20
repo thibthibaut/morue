@@ -1,6 +1,9 @@
 mod board;
 mod eval;
 mod search;
+mod uci;
+
+use std::sync::Arc;
 
 use board::*;
 use eval::*;
@@ -116,8 +119,17 @@ fn perft_stats(board: &Board, depth: u32) -> PerftStats {
 }
 
 fn main() {
-    let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-    let board = match Board::from_fen(fen) {
+    if std::env::args().nth(1).as_deref() == Some("--demo") {
+        demo();
+    } else {
+        uci::run(Arc::new(BasicEval));
+    }
+}
+
+// Demo mode (`cargo run -- --demo`): print moves, eval, a search and
+// perft for the starting position, then play the first move.
+fn demo() {
+    let board = match Board::from_fen(STARTPOS_FEN) {
         Ok(board) => board,
         Err(e) => {
             eprintln!("Invalid FEN: {e}");
@@ -135,7 +147,7 @@ fn main() {
 
     println!("static eval: {}", BasicEval.evaluate(&board));
 
-    let result = search(&board, &BasicEval, 3, None);
+    let result = search(&board, &BasicEval, 3, None, None);
     println!(
         "search: depth {} score {} nodes {} best {:?}",
         result.depth, result.score, result.nodes, result.best_move
@@ -160,6 +172,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*; // Import everything from the outer module
+    use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
     fn swap_case(c: char) -> char {
@@ -1253,7 +1266,7 @@ mod tests {
         // Back-rank mate: Ra8 is the only mate in one (verified with
         // python-chess), and the search must find it at depth 1
         let board = Board::from_fen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 3, None);
+        let result = search(&board, &BasicEval, 3, None, None);
         assert_eq!(
             result.best_move,
             Some(find_move(&board, 0, 56, None)), // a1a8
@@ -1269,7 +1282,7 @@ mod tests {
         // mate (verified with a python-chess mate solver), then
         // 1... Kb8 2. Rh8#
         let board = Board::from_fen("k7/8/8/2K5/8/8/8/7R w - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 4, None);
+        let result = search(&board, &BasicEval, 4, None, None);
         assert_eq!(
             result.best_move,
             Some(find_move(&board, 34, 41, None)), // c5b6
@@ -1284,7 +1297,7 @@ mod tests {
         // The black queen on d5 is en prise to the e4 pawn and has no
         // recapture (verified with python-chess)
         let board = Board::from_fen("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 2, None);
+        let result = search(&board, &BasicEval, 2, None, None);
         assert_eq!(
             result.best_move,
             Some(find_move(&board, 28, 35, None)), // e4d5
@@ -1304,7 +1317,7 @@ mod tests {
         // the engine must avoid the capture.
         let board = Board::from_fen("3rk3/8/8/3p4/8/8/8/3QK3 w - - 0 1").unwrap();
         let poisoned = find_move(&board, 3, 35, None); // d1d5
-        let result = search(&board, &BasicEval, 1, None);
+        let result = search(&board, &BasicEval, 1, None, None);
         assert!(result.best_move.is_some(), "a legal move must be found");
         assert_ne!(
             result.best_move,
@@ -1322,7 +1335,7 @@ mod tests {
         // Stalemate: no legal moves, not in check (verified with
         // python-chess)
         let board = Board::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 3, None);
+        let result = search(&board, &BasicEval, 3, None, None);
         assert_eq!(result.best_move, None, "stalemate has no best move");
         assert_eq!(result.score, 0, "stalemate scores 0");
         assert_eq!(result.depth, 0, "no depth completes on a terminal position");
@@ -1330,7 +1343,7 @@ mod tests {
 
         // Checkmate: no legal moves, in check
         let board = Board::from_fen("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 3, None);
+        let result = search(&board, &BasicEval, 3, None, None);
         assert_eq!(result.best_move, None, "checkmate has no best move");
         assert_eq!(result.depth, 0, "no depth completes on a terminal position");
         assert_eq!(result.nodes, 0, "no search node is entered");
@@ -1341,11 +1354,11 @@ mod tests {
         // White is up a rook: the score is positive when White is to
         // move and negative when Black is (side-to-move perspective)
         let white = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
-        let result = search(&white, &BasicEval, 1, None);
+        let result = search(&white, &BasicEval, 1, None, None);
         assert!(result.score > 0, "white to move must score positive");
 
         let black = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 b - - 0 1").unwrap();
-        let result = search(&black, &BasicEval, 1, None);
+        let result = search(&black, &BasicEval, 1, None, None);
         assert!(result.score < 0, "black to move must score negative");
     }
 
@@ -1353,7 +1366,7 @@ mod tests {
     fn test_search_iterative_deepening() {
         let board =
             Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 3, None);
+        let result = search(&board, &BasicEval, 3, None, None);
         assert_eq!(result.depth, 3, "all depths must complete without a time limit");
         assert!(result.best_move.is_some(), "a legal move must be found");
         assert!(result.nodes > 0, "nodes must be counted");
@@ -1369,7 +1382,7 @@ mod tests {
         )
         .unwrap();
         let start = Instant::now();
-        let result = search(&board, &BasicEval, 64, Some(Duration::from_millis(500)));
+        let result = search(&board, &BasicEval, 64, Some(Duration::from_millis(500)), None);
         let elapsed = start.elapsed();
         assert!(
             elapsed < Duration::from_secs(10),
@@ -1388,7 +1401,7 @@ mod tests {
         // quiescence terminal branch, depth 2 the negamax one.
         let board = Board::from_fen("7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1").unwrap();
         for depth in [1, 2] {
-            let result = search(&board, &BasicEval, depth, None);
+            let result = search(&board, &BasicEval, depth, None, None);
             assert_eq!(
                 result.best_move,
                 Some(find_move(&board, 44, 53, None)), // e6f7 Kf7!
@@ -1406,7 +1419,7 @@ mod tests {
         // in check would miss this entirely. Depth 1 isolates the
         // quiescence in-check branch.
         let board = Board::from_fen("6k1/7q/8/3N4/8/8/8/K7 w - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 1, None);
+        let result = search(&board, &BasicEval, 1, None, None);
         assert_eq!(
             result.best_move,
             Some(find_move(&board, 35, 45, None)), // d5f6 Nf6+
@@ -1426,13 +1439,13 @@ mod tests {
         // wall clock. The result must equal a fresh search at the
         // completed depth, not a partial deeper iteration.
         let board = Board::from_fen("7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1").unwrap();
-        let limited = search(&board, &BasicEval, 64, Some(Duration::ZERO));
+        let limited = search(&board, &BasicEval, 64, Some(Duration::ZERO), None);
         assert!(
             limited.depth >= 1,
             "depth 1 must complete before the first clock check"
         );
         assert!(limited.depth < 64, "the stop must fire before max_depth");
-        let full = search(&board, &BasicEval, limited.depth, None);
+        let full = search(&board, &BasicEval, limited.depth, None, None);
         assert_eq!(
             limited.best_move, full.best_move,
             "a stopped search keeps the completed depth's move"
@@ -1451,7 +1464,7 @@ mod tests {
         // (full-window minimax). The bound sits between; re-measure
         // if the eval or ordering change.
         let board = Board::from_fen("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1").unwrap();
-        let result = search(&board, &BasicEval, 3, None);
+        let result = search(&board, &BasicEval, 3, None, None);
         assert_eq!(
             result.best_move,
             Some(find_move(&board, 28, 35, None)), // e4d5
@@ -1461,6 +1474,335 @@ mod tests {
             result.nodes < 1000,
             "alpha-beta + MVV-LVA must prune; got {} nodes",
             result.nodes
+        );
+    }
+
+    // ---- UCI ----
+
+    #[test]
+    fn test_uci_parse_move() {
+        let board =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        assert_eq!(
+            uci::parse_move(&board, "e2e4"),
+            Some(find_move(&board, 12, 28, None)),
+            "e2e4 from the startpos"
+        );
+        assert_eq!(uci::parse_move(&board, "e2e5"), None, "illegal move rejected");
+        assert_eq!(uci::parse_move(&board, "e2"), None, "too short");
+        assert_eq!(uci::parse_move(&board, "e2e4x"), None, "trailing characters");
+        assert_eq!(uci::parse_move(&board, "i9e4"), None, "bad squares");
+        assert_eq!(uci::parse_move(&board, "e2e4q"), None, "suffix on a non-promotion");
+        assert_eq!(uci::parse_move(&board, "e2e4qq"), None, "double suffix");
+        assert_eq!(uci::parse_move(&board, "E2E4"), None, "uppercase rejected");
+
+        // A pseudo-legal but illegal move (pinned rook) must be
+        // rejected: parse_move matches against legal moves only
+        let board = Board::from_fen("k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            uci::parse_move(&board, "e2a2"),
+            None,
+            "pinned rook cannot leave the e-file"
+        );
+        assert!(
+            uci::parse_move(&board, "e2e8").is_some(),
+            "capturing the pinning rook is legal"
+        );
+
+        // Promotions need a suffix
+        let board = Board::from_fen("8/2P5/8/8/8/8/8/k6K w - - 0 1").unwrap();
+        assert_eq!(
+            uci::parse_move(&board, "c7c8q"),
+            Some(find_move(&board, 50, 58, Some(Kind::Queen))),
+            "c7c8q"
+        );
+        assert_eq!(
+            uci::parse_move(&board, "c7c8"),
+            None,
+            "promotion needs a suffix"
+        );
+    }
+
+    #[test]
+    fn test_uci_move_round_trip() {
+        // Every legal move survives a format -> parse round trip
+        for fen in [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "8/2P5/8/8/8/8/8/k6K w - - 0 1",
+            "K6k/8/8/8/8/8/2p5/8 b - - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            for m in board.generate_legal_moves() {
+                let text = uci::move_to_uci(&m).expect("every generated move is formattable");
+                assert_eq!(uci::parse_move(&board, &text), Some(m), "round trip {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_uci_format_score() {
+        assert_eq!(uci::format_score(50), "cp 50");
+        assert_eq!(uci::format_score(-320), "cp -320");
+        assert_eq!(uci::format_score(0), "cp 0");
+        assert_eq!(uci::format_score(MATE_SCORE - 1), "mate 1");
+        assert_eq!(uci::format_score(MATE_SCORE - 3), "mate 2");
+        assert_eq!(uci::format_score(-(MATE_SCORE - 2)), "mate -1");
+        // The mate threshold is exclusive: exactly half is still cp
+        assert_eq!(uci::format_score(MATE_SCORE / 2), "cp 500000");
+        assert_eq!(uci::format_score(MATE_SCORE / 2 + 1), "mate 250000");
+        assert_eq!(uci::format_score(-MATE_SCORE / 2), "cp -500000");
+        assert_eq!(uci::format_score(-MATE_SCORE / 2 - 1), "mate -250000");
+        // Mate scores encode the ply distance, converted to moves
+        assert_eq!(uci::format_score(MATE_SCORE - 5), "mate 3");
+        assert_eq!(uci::format_score(-(MATE_SCORE - 4)), "mate -2");
+    }
+
+    #[test]
+    fn test_uci_parse_go() {
+        // Explicit depth and movetime
+        let params = uci::parse_go("go depth 5", Color::White).unwrap();
+        assert_eq!(params.max_depth, 5, "go depth 5");
+        assert_eq!(params.time_limit, None, "go depth has no time limit");
+
+        let params = uci::parse_go("go movetime 1000", Color::White).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(1000)),
+            "go movetime 1000"
+        );
+
+        let params = uci::parse_go("go depth 5 movetime 250", Color::White).unwrap();
+        assert_eq!(
+            (params.max_depth, params.time_limit),
+            (5, Some(Duration::from_millis(250))),
+            "depth and movetime combine"
+        );
+
+        // Bare go / infinite: unlimited until stop
+        let params = uci::parse_go("go", Color::White).unwrap();
+        assert_eq!(
+            (params.max_depth, params.time_limit),
+            (64, None),
+            "bare go is unlimited"
+        );
+        let params = uci::parse_go("go infinite", Color::Black).unwrap();
+        assert_eq!(
+            (params.max_depth, params.time_limit),
+            (64, None),
+            "go infinite is unlimited"
+        );
+        // infinite wins even when clocks are present
+        let params =
+            uci::parse_go("go infinite wtime 300000 btime 300000", Color::White).unwrap();
+        assert_eq!(params.time_limit, None, "infinite ignores clocks");
+
+        // Clock parameters: a twentieth of the side to move's time
+        let params =
+            uci::parse_go("go wtime 300000 btime 300000 winc 0 binc 0", Color::White).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(15000)),
+            "white clock / 20"
+        );
+        let params = uci::parse_go("go wtime 300000 btime 60000", Color::Black).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(3000)),
+            "black clock / 20"
+        );
+        // The side's own clock missing: fail-safe bound
+        let params = uci::parse_go("go wtime 300000", Color::Black).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(100)),
+            "missing clock falls back to the fail-safe"
+        );
+
+        // Explicit depth wins over the clock allocation
+        let params =
+            uci::parse_go("go depth 5 wtime 300000 btime 300000", Color::White).unwrap();
+        assert_eq!(
+            (params.max_depth, params.time_limit),
+            (5, None),
+            "explicit depth ignores clocks"
+        );
+
+        // Only unsupported parameters: fail-safe bounded search
+        let params = uci::parse_go("go nodes 8000", Color::White).unwrap();
+        assert_eq!(
+            params.time_limit,
+            Some(Duration::from_millis(100)),
+            "unsupported parameters get a fail-safe bound"
+        );
+
+        // Malformed values reject the whole command
+        assert!(uci::parse_go("go depth abc", Color::White).is_none(), "bad number");
+        assert!(uci::parse_go("go depth", Color::White).is_none(), "missing value");
+        assert!(
+            uci::parse_go("go depth 4294967296", Color::White).is_none(),
+            "u32 overflow"
+        );
+    }
+
+    #[test]
+    fn test_uci_position_command() {
+        let mut board = Board::from_fen("8/8/8/8/8/8/8/K6k w - - 0 1").unwrap();
+
+        uci::handle_position("position startpos", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "position startpos"
+        );
+
+        uci::handle_position("position startpos moves e2e4 e7e5", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+            "position startpos moves e2e4 e7e5"
+        );
+
+        uci::handle_position("position fen r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "position fen"
+        );
+
+        // Invalid input leaves the board unchanged
+        uci::handle_position("position fen 8/8/8/8/8/8/8/8 w - - 0 1", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "kingless FEN rejected"
+        );
+        uci::handle_position("position fen garbage", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "invalid FEN rejected"
+        );
+
+        // An illegal move stops the move list
+        uci::handle_position("position startpos moves e2e4 e2e5 e7e5", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+            "moves after an illegal move are ignored"
+        );
+
+        // King-count validation, both directions (board unchanged)
+        for fen in [
+            "8/8/8/8/8/8/8/K7 w - - 0 1",   // white king only
+            "k7/8/8/8/8/8/8/8 b - - 0 1",   // black king only
+            "k7/8/8/8/8/8/8/KK6 w - - 0 1", // two white kings
+        ] {
+            uci::handle_position(&format!("position fen {fen}"), &mut board);
+            assert_eq!(
+                board.to_fen(),
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+                "king-count FEN rejected: {fen}"
+            );
+        }
+
+        // A king capture through the moves list is rejected too
+        uci::handle_position(
+            "position fen 4k3/8/8/8/8/8/4r3/R3K3 b - - 0 1 moves e2e1",
+            &mut board,
+        );
+        assert_eq!(
+            board.to_fen(),
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+            "king capture via moves rejected"
+        );
+
+        // Control: exactly one king each is accepted
+        uci::handle_position("position fen k7/8/8/8/8/8/8/K7 w - - 0 1", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "k7/8/8/8/8/8/8/K7 w - - 0 1",
+            "one king each accepted"
+        );
+
+        // No args / unknown kind leave the board unchanged
+        uci::handle_position("position", &mut board);
+        uci::handle_position("position foo", &mut board);
+        assert_eq!(
+            board.to_fen(),
+            "k7/8/8/8/8/8/8/K7 w - - 0 1",
+            "unknown position kinds ignored"
+        );
+    }
+
+    #[test]
+    fn test_uci_output_contract() {
+        let terminal = SearchResult {
+            best_move: None,
+            score: 0,
+            depth: 0,
+            nodes: 0,
+        };
+        assert_eq!(uci::format_bestmove(&terminal), "bestmove 0000");
+        assert_eq!(
+            uci::format_info(&terminal),
+            "info depth 0 score cp 0 nodes 0"
+        );
+
+        let mate = SearchResult {
+            best_move: Some(Move::new(0, 56)),
+            score: MATE_SCORE - 1,
+            depth: 1,
+            nodes: 42,
+        };
+        assert_eq!(
+            uci::format_info(&mate),
+            "info depth 1 score mate 1 nodes 42"
+        );
+        assert_eq!(uci::format_bestmove(&mate), "bestmove a1a8");
+
+        let promo = SearchResult {
+            best_move: Some(Move::with_promotion(50, 58, Kind::Queen)),
+            score: 900,
+            depth: 2,
+            nodes: 7,
+        };
+        assert_eq!(uci::format_bestmove(&promo), "bestmove c7c8q");
+    }
+
+    #[test]
+    fn test_search_stop_flag() {
+        // A pre-set stop flag ends the search at the first flag check
+        // (node 4096) — deterministic, no wall clock involved. The
+        // startpos completes depths 1-3 in ~2000 nodes, so the flag
+        // hits during depth 4.
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let stop = AtomicBool::new(true);
+        let limited = search(&board, &BasicEval, 64, None, Some(&stop));
+        assert!(
+            limited.depth >= 1,
+            "depth 1 completes before the first flag check"
+        );
+        assert!(limited.depth < 64, "the stop flag must end the search");
+        assert!(
+            limited.nodes >= 4096,
+            "the flag is only polled every 4096 nodes"
+        );
+        // The completed iterations match an uninterrupted search to
+        // the same depth (same deterministic move ordering)
+        let full = search(&board, &BasicEval, limited.depth, None, None);
+        assert_eq!(limited.best_move, full.best_move);
+        assert_eq!(limited.score, full.score);
+        assert_eq!(limited.depth, full.depth);
+        // A clear flag must not perturb the search at all
+        let clear = AtomicBool::new(false);
+        let a = search(&board, &BasicEval, 3, None, Some(&clear));
+        let b = search(&board, &BasicEval, 3, None, None);
+        assert_eq!(
+            (a.best_move, a.score, a.depth, a.nodes),
+            (b.best_move, b.score, b.depth, b.nodes),
+            "a clear stop flag changes nothing"
         );
     }
 
@@ -1911,3 +2253,4 @@ mod tests {
         }
     }
 }
+

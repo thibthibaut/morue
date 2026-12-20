@@ -3,6 +3,7 @@
 // the side-to-move perspective (negamax convention); the evaluation is
 // from White's perspective, so it is negated when Black is to move.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::board::{Board, Color, Kind, Move};
@@ -38,7 +39,8 @@ pub struct SearchResult {
 }
 
 // Search the position with iterative deepening up to max_depth,
-// stopping early when the time limit is reached. The best move comes
+// stopping early when the time limit is reached or the stop flag is
+// set (UCI `stop`). The best move comes
 // from the last fully completed depth; when no depth completed but
 // legal moves exist (time limit during depth 1, max_depth == 0), the
 // first ordered move is returned with score 0. best_move is None only
@@ -48,10 +50,12 @@ pub fn search(
     eval: &dyn Evaluate,
     max_depth: u32,
     time_limit: Option<Duration>,
+    stop: Option<&AtomicBool>,
 ) -> SearchResult {
     let mut searcher = Searcher {
         eval,
         deadline: time_limit.map(|limit| Instant::now() + limit),
+        stop,
         nodes: 0,
         stopped: false,
     };
@@ -109,6 +113,7 @@ pub fn search(
 struct Searcher<'a> {
     eval: &'a dyn Evaluate,
     deadline: Option<Instant>,
+    stop: Option<&'a AtomicBool>,
     nodes: u64,
     stopped: bool,
 }
@@ -232,9 +237,9 @@ impl Searcher<'_> {
         alpha
     }
 
-    // Record a node visit and check the clock periodically (checking
-    // at every node would cost more than it saves). Returns true when
-    // the search must stop.
+    // Record a node visit and check the clock and stop flag
+    // periodically (checking at every node would cost more than it
+    // saves). Returns true when the search must stop.
     fn enter_node(&mut self) -> bool {
         self.nodes += 1;
         if self.stopped {
@@ -243,6 +248,11 @@ impl Searcher<'_> {
         if self.nodes.is_multiple_of(CLOCK_CHECK_NODES) {
             if let Some(deadline) = self.deadline {
                 if Instant::now() >= deadline {
+                    self.stopped = true;
+                }
+            }
+            if let Some(stop) = self.stop {
+                if stop.load(Ordering::Relaxed) {
                     self.stopped = true;
                 }
             }

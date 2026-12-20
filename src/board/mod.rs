@@ -5,6 +5,10 @@ pub use moves::Move;
 pub use piece::{Color, Kind, Piece};
 use piece::generate_piece_moves;
 
+// The standard starting position, shared by the UCI layer and the demo
+pub(crate) const STARTPOS_FEN: &str =
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct CastlingRights {
     long_side: bool,
@@ -600,13 +604,13 @@ fn piece_to_char(piece: Piece) -> char {
 }
 
 // Inverse of square_from_algebraic
-fn square_to_algebraic(square: i32) -> String {
+pub(crate) fn square_to_algebraic(square: i32) -> String {
     let file = (b'a' + (square % 8) as u8) as char;
     let rank = square / 8 + 1;
     format!("{file}{rank}")
 }
 
-fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str> {
+pub(crate) fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str> {
     let bytes = algebraic.as_bytes();
     if bytes.len() != 2 {
         return Err("Algebraic notation does not contain 2 characters");

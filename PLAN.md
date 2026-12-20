@@ -23,10 +23,13 @@ the engine. The engine binary speaks UCI for local testing and lichess.
 
 ## Phase 3 — UCI protocol
 
-- [ ] UCI loop: `uci` / `isready` / `position` / `go` / `stop` / `quit`
-- [ ] Coordinate move parsing (e2e4, e7e8q) matched against legal moves
-- [ ] `bestmove` output
-- [ ] Validation: automated games vs python-chess baselines
+- [x] UCI loop: `uci` / `isready` / `position` / `go` / `stop` / `quit`
+- [x] Coordinate move parsing (e2e4, e7e8q) matched against legal moves
+- [x] `bestmove` output
+- [x] Validation: python-chess as UCI client (legal moves, score parsing,
+      mate scores, terminal positions, depth/movetime/clock limits) +
+      end-to-end process tests (handshake, stop, stale-result discard);
+      full-game matches stay in Phase 4
 
 ## Phase 4 — Early playable milestone
 
