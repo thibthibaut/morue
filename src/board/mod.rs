@@ -3,22 +3,19 @@ mod piece;
 
 pub use moves::Move;
 pub use piece::{Color, Kind, Piece};
-use piece::{generate_piece_moves, make_piece};
+use piece::generate_piece_moves;
 
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct CastlingRights {
     long_side: bool,
     short_side: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Board {
     // The board is 64 squares containing a piece or not
     pieces: [Option<Piece>; 64],
 
-    // Store positions of whites pieces and black pieces for fast lookup
-    // whitePiecesPos: Vec<i32>,
-    // blackPiecesPos: Vec<i32>,
     turn: Color,
     white_castling_rights: CastlingRights,
     black_castling_rights: CastlingRights,
@@ -31,38 +28,8 @@ pub struct Board {
 }
 
 impl Board {
-    // pub fn new() -> Self {
-    //     let first_rank = [
-    //         Kind::Rook,
-    //         Kind::Knight,
-    //         Kind::Bishop,
-    //         Kind::Queen,
-    //         Kind::King,
-    //         Kind::Bishop,
-    //         Kind::Knight,
-    //         Kind::Rook,
-    //     ];
-
-    //     let mut init_pieces = [None; 64];
-
-    //     // Initial position
-    //     for i in 0..8 {
-    //         init_pieces[i] = make_piece(Color::White, first_rank[i]);
-    //         init_pieces[i + 7 * 8] = make_piece(Color::Black, first_rank[i]);
-    //         init_pieces[i + 8] = make_piece(Color::White, Kind::Pawn);
-    //         init_pieces[i + 6 * 8] = make_piece(Color::Black, Kind::Pawn);
-    //     }
-
-    //     let board: Board = Board {
-    //         pieces: init_pieces,
-    //         turn: Color::White,
-    //     };
-
-    //     return board;
-    // }
-
     pub fn from_fen(fen_string: &str) -> Result<Self, &'static str> {
-        let splits: Vec<&str> = fen_string.split(' ').collect();
+        let splits: Vec<&str> = fen_string.split_whitespace().collect();
 
         if splits.len() != 6 {
             return Err("Invalid FEN string: expected 6 fields");
@@ -81,18 +48,18 @@ impl Board {
             let mut file: usize = 0;
             for c in rank_str.chars() {
                 let piece = match c {
-                    'p' => make_piece(Color::Black, Kind::Pawn),
-                    'n' => make_piece(Color::Black, Kind::Knight),
-                    'b' => make_piece(Color::Black, Kind::Bishop),
-                    'r' => make_piece(Color::Black, Kind::Rook),
-                    'k' => make_piece(Color::Black, Kind::King),
-                    'q' => make_piece(Color::Black, Kind::Queen),
-                    'P' => make_piece(Color::White, Kind::Pawn),
-                    'N' => make_piece(Color::White, Kind::Knight),
-                    'B' => make_piece(Color::White, Kind::Bishop),
-                    'R' => make_piece(Color::White, Kind::Rook),
-                    'K' => make_piece(Color::White, Kind::King),
-                    'Q' => make_piece(Color::White, Kind::Queen),
+                    'p' => Some(Piece::new(Color::Black, Kind::Pawn)),
+                    'n' => Some(Piece::new(Color::Black, Kind::Knight)),
+                    'b' => Some(Piece::new(Color::Black, Kind::Bishop)),
+                    'r' => Some(Piece::new(Color::Black, Kind::Rook)),
+                    'k' => Some(Piece::new(Color::Black, Kind::King)),
+                    'q' => Some(Piece::new(Color::Black, Kind::Queen)),
+                    'P' => Some(Piece::new(Color::White, Kind::Pawn)),
+                    'N' => Some(Piece::new(Color::White, Kind::Knight)),
+                    'B' => Some(Piece::new(Color::White, Kind::Bishop)),
+                    'R' => Some(Piece::new(Color::White, Kind::Rook)),
+                    'K' => Some(Piece::new(Color::White, Kind::King)),
+                    'Q' => Some(Piece::new(Color::White, Kind::Queen)),
                     x => {
                         // Blank squares: a digit from 1 to 8
                         match x.to_digit(10) {
@@ -123,17 +90,10 @@ impl Board {
         };
 
         // Parse castling availability
-        let mut white_castling_rights = CastlingRights {
-            long_side: false,
-            short_side: false,
-        };
-        let mut black_castling_rights = CastlingRights {
-            long_side: false,
-            short_side: false,
-        };
+        let mut white_castling_rights = CastlingRights::default();
+        let mut black_castling_rights = CastlingRights::default();
 
         for castle_char in splits[2].chars() {
-            // println!("{}", castle_char);
             match castle_char {
                 'K' => white_castling_rights.short_side = true,
                 'Q' => white_castling_rights.long_side = true,
@@ -147,24 +107,19 @@ impl Board {
         // Parse en passant possibility
         let en_passant: Option<i32> = match splits[3] {
             "-" => None,
-            x => {
-                match square_from_algebraic(x) {
-                    Ok(x) => Some(x),
-                    Err(_) => return Err("Invalid FEN string: invalid en passant string"),
-                }
-                // x.parse().unwrap_or(None);
-            }
+            x => Some(
+                square_from_algebraic(x)
+                    .map_err(|_| "Invalid FEN string: invalid en passant square")?,
+            ),
         };
 
         // Parse the move counters
-        let halfmove_clock = match splits[4].parse::<u32>() {
-            Ok(x) => x,
-            Err(_) => return Err("Invalid FEN string: invalid halfmove clock"),
-        };
-        let fullmove_number = match splits[5].parse::<u32>() {
-            Ok(x) => x,
-            Err(_) => return Err("Invalid FEN string: invalid fullmove number"),
-        };
+        let halfmove_clock = splits[4]
+            .parse::<u32>()
+            .map_err(|_| "Invalid FEN string: invalid halfmove clock")?;
+        let fullmove_number = splits[5]
+            .parse::<u32>()
+            .map_err(|_| "Invalid FEN string: invalid fullmove number")?;
 
         Ok(Board {
             pieces,
@@ -191,7 +146,7 @@ impl Board {
             }
         } // End loop over pieces
 
-        return moves;
+        moves
     }
 
     // Generate the legal moves: the pseudo-legal moves that do not leave
@@ -279,12 +234,9 @@ impl Board {
         let file = square % 8;
         let rank = square / 8;
 
-        // Pawn attacks
-        let pawn_rank = if by_color == Color::White {
-            rank - 1
-        } else {
-            rank + 1
-        };
+        // Pawn attacks: a pawn attacks one rank ahead of it, so look one
+        // rank behind the square for attacking pawns
+        let pawn_rank = rank - by_color.forward_offset() / 8;
         if pawn_rank >= 0 && pawn_rank < 8 {
             for pawn_file in [file - 1, file + 1] {
                 if pawn_file >= 0 && pawn_file < 8 {
@@ -373,11 +325,7 @@ impl Board {
         }
 
         // The captured pawn must sit just behind the target square
-        let captured_square = if piece.color == Color::White {
-            m.target() - 8
-        } else {
-            m.target() + 8
-        };
+        let captured_square = m.target() - piece.color.forward_offset();
         if captured_square < 0 || captured_square >= 64 {
             return false;
         }
@@ -410,29 +358,25 @@ impl Board {
         let captured_piece = board.pieces[target as usize];
 
         let is_pawn = piece.kind == Kind::Pawn;
-        let is_castle = self.is_castling(m);
-        let is_en_passant = self.is_en_passant(m);
+        let castling = self.is_castling(m);
+        let en_passant_capture = self.is_en_passant(m);
         let is_double_push = is_pawn && (target - start).abs() == 16;
-        let is_capture = captured_piece.is_some() || is_en_passant;
+        let capture = captured_piece.is_some() || en_passant_capture;
 
         // Move the piece, promoting it if needed
         board.pieces[target as usize] = match m.promotion() {
-            Some(kind) => make_piece(piece.color, kind),
+            Some(kind) => Some(Piece::new(piece.color, kind)),
             None => Some(piece),
         };
         board.pieces[start as usize] = None;
 
-        if is_en_passant {
+        if en_passant_capture {
             // Remove the captured pawn, which is behind the target square
-            let captured_square = if piece.color == Color::White {
-                target - 8
-            } else {
-                target + 8
-            };
+            let captured_square = target - piece.color.forward_offset();
             board.pieces[captured_square as usize] = None;
         }
 
-        if is_castle {
+        if castling {
             // Move the rook alongside the king
             let (rook_start, rook_target) = if target > start {
                 (start + 3, start + 1) // Short side
@@ -459,22 +403,20 @@ impl Board {
         if piece.kind == Kind::Rook {
             clear_rook_castling_right(&mut board, start, piece.color);
         }
-        if let Some(captured) = captured_piece {
-            if captured.kind == Kind::Rook {
-                clear_rook_castling_right(&mut board, target, captured.color);
-            }
+        if let Some(Piece {
+            kind: Kind::Rook,
+            color,
+        }) = captured_piece
+        {
+            clear_rook_castling_right(&mut board, target, color);
         }
 
         // A double pawn push creates an en passant possibility,
         // any other move clears it
-        board.en_passant = if is_double_push {
-            Some((start + target) / 2)
-        } else {
-            None
-        };
+        board.en_passant = is_double_push.then_some((start + target) / 2);
 
         // Update the move counters
-        board.halfmove_clock = if is_pawn || is_capture {
+        board.halfmove_clock = if is_pawn || capture {
             0
         } else {
             board.halfmove_clock + 1
@@ -533,10 +475,9 @@ impl Board {
             castling.push('-');
         }
 
-        let en_passant = match self.en_passant {
-            Some(square) => square_to_algebraic(square),
-            None => String::from("-"),
-        };
+        let en_passant = self
+            .en_passant
+            .map_or_else(|| String::from("-"), square_to_algebraic);
 
         format!(
             "{} {} {} {} {} {}",
@@ -589,15 +530,14 @@ impl Board {
                 };
                 if square == " " {
                     print!("{:^3}│", file + 8 * rank);
-                    //print!("   |");
                 } else {
                     print!(" {} │", square);
                 }
-            } // end iteration trhu files
+            } // end iteration thru files
             if rank > 0 {
                 println!("\n ├───┼───┼───┼───┼───┼───┼───┼───┤");
             } else {
-                println!(""); // line break
+                println!(); // line break
             }
         }
 
@@ -655,29 +595,18 @@ fn square_to_algebraic(square: i32) -> String {
 }
 
 fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str> {
-    // TODO: Refactor this
-    if algebraic.len() != 2 {
+    let bytes = algebraic.as_bytes();
+    if bytes.len() != 2 {
         return Err("Algebraic notation does not contain 2 characters");
     }
-
-    let square: i32;
-    let values: Vec<char> = algebraic.chars().collect();
-    let file = values[0].to_digit(18);
-
-    if let Some(f) = file {
-        if f < 10 {
-            return Err("File value is invalid");
-        }
-        square = (f as i32) - 10;
-    } else {
+    if !(b'a'..=b'h').contains(&bytes[0]) {
         return Err("File value is invalid");
     }
-
-    let rank = values[1].to_digit(10);
-
-    match rank {
-        // Ranks are 1-indexed in algebraic notation, 0-indexed on the board
-        Some(r) if r >= 1 && r <= 8 => Ok((((r - 1) * 8) as i32) + square),
-        _ => Err("Rank value is invalid"),
+    if !(b'1'..=b'8').contains(&bytes[1]) {
+        return Err("Rank value is invalid");
     }
+
+    // Files are a-h (0-7), ranks are 1-8 in algebraic notation and
+    // 0-7 on the board
+    Ok((bytes[1] - b'1') as i32 * 8 + (bytes[0] - b'a') as i32)
 }

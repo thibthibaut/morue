@@ -2,6 +2,6 @@
 name = "moruesec"
 version = "0.1.0"
 authors = ["Thibaut Vercueil <etherlumi@tuta.io>"]
-edition = "2018"
+edition = "2021"
 
 [dependencies]

@@ -1,7 +1,7 @@
 use crate::board::Move;
 use crate::Board;
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Pawn,
     Knight,
@@ -11,28 +11,53 @@ pub enum Kind {
     King,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Color {
     White,
     Black,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub kind: Kind,
     pub color: Color,
 }
 
-pub fn make_piece(color: Color, kind: Kind) -> Option<Piece> {
-    Some(Piece { color, kind })
+impl Piece {
+    pub fn new(color: Color, kind: Kind) -> Self {
+        Piece { color, kind }
+    }
 }
 
 impl Color {
-    pub fn opposite(&self) -> Self {
-        if *self == Color::Black {
-            Color::White
-        } else {
-            Color::Black
+    pub fn opposite(self) -> Self {
+        match self {
+            Color::White => Color::Black,
+            Color::Black => Color::White,
+        }
+    }
+
+    // The square offset of moving one rank forward (+8 for White, -8 for Black)
+    pub fn forward_offset(self) -> i32 {
+        match self {
+            Color::White => 8,
+            Color::Black => -8,
+        }
+    }
+
+    // The rank index pawns of this color start on
+    pub fn pawn_start_rank(self) -> i32 {
+        match self {
+            Color::White => 1,
+            Color::Black => 6,
+        }
+    }
+
+    // The rank index pawns of this color promote on
+    pub fn pawn_promotion_rank(self) -> i32 {
+        match self {
+            Color::White => 6,
+            Color::Black => 1,
         }
     }
 }
@@ -49,9 +74,9 @@ pub fn generate_piece_moves(p: &Piece, square: i32, board: &Board, moves: &mut V
     }
 }
 fn generate_pawn_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
-    let promotion_rank = if p.color == Color::White { 6 } else { 1 };
-    let start_rank = if p.color == Color::White { 1 } else { 6 };
-    let direction_offset: i32 = if p.color == Color::White { 8 } else { -8 };
+    let promotion_rank = p.color.pawn_promotion_rank();
+    let start_rank = p.color.pawn_start_rank();
+    let direction_offset = p.color.forward_offset();
 
     let rank = square / 8;
 
@@ -118,26 +143,9 @@ fn push_pawn_move(
 ) {
     // If we're on the last rank
     if rank == promotion_rank {
-        moves.push(Move::new_with_promotion(
-            square,
-            target_square,
-            Some(Kind::Queen),
-        ));
-        moves.push(Move::new_with_promotion(
-            square,
-            target_square,
-            Some(Kind::Rook),
-        ));
-        moves.push(Move::new_with_promotion(
-            square,
-            target_square,
-            Some(Kind::Bishop),
-        ));
-        moves.push(Move::new_with_promotion(
-            square,
-            target_square,
-            Some(Kind::Knight),
-        ));
+        for kind in [Kind::Queen, Kind::Rook, Kind::Bishop, Kind::Knight] {
+            moves.push(Move::with_promotion(square, target_square, kind));
+        }
     } else {
         // Normal case
         moves.push(Move::new(square, target_square));
@@ -160,7 +168,7 @@ fn generate_knight_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<
     let file = square % 8;
     let current_moves = knight_moves[file as usize];
 
-    for offset in current_moves.iter() {
+    for &offset in current_moves {
         let target_square = square + offset;
 
         // Skip squares that are not on the board
@@ -168,16 +176,11 @@ fn generate_knight_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<
             continue;
         }
 
-        if let Some(target_piece) = board.pieces[target_square as usize] {
+        match board.pieces[target_square as usize] {
             // Skip if the piece is of the same color
-            if target_piece.color == p.color {
-                continue;
-            }
-            // Create a capture move
-            moves.push(Move::new(square, target_square));
-        } else {
-            // The square is free, the knight can go there
-            moves.push(Move::new(square, target_square));
+            Some(target_piece) if target_piece.color == p.color => continue,
+            // The square is free or holds an enemy piece: capture
+            _ => moves.push(Move::new(square, target_square)),
         }
     }
 }
@@ -213,22 +216,17 @@ fn explore_direction(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move
 }
 
 fn generate_rook_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
-    // Exploring upwards (+8)
-    explore_direction(p, square, board, moves, 8);
-    // Exploring downwards (-8)
-    explore_direction(p, square, board, moves, -8);
-    // Exploring left (-1)
-    explore_direction(p, square, board, moves, -1);
-    // Exploring right (+1)
-    explore_direction(p, square, board, moves, 1);
+    // Exploring files and ranks
+    for step in [8, -8, -1, 1] {
+        explore_direction(p, square, board, moves, step);
+    }
 }
 
 fn generate_bishop_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
     // Exploring the diagonals
-    explore_direction(p, square, board, moves, 9);
-    explore_direction(p, square, board, moves, -9);
-    explore_direction(p, square, board, moves, 7);
-    explore_direction(p, square, board, moves, -7);
+    for step in [9, -9, 7, -7] {
+        explore_direction(p, square, board, moves, step);
+    }
 }
 
 fn generate_queen_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Move>) {
@@ -255,16 +253,11 @@ fn generate_king_moves(p: &Piece, square: i32, board: &Board, moves: &mut Vec<Mo
             continue;
         }
 
-        if let Some(target_piece) = board.pieces[target_square as usize] {
+        match board.pieces[target_square as usize] {
             // Skip if the piece is of the same color
-            if target_piece.color == p.color {
-                continue;
-            }
-            // Create a capture move
-            moves.push(Move::new(square, target_square));
-        } else {
-            // The square is free, the king can go there
-            moves.push(Move::new(square, target_square));
+            Some(target_piece) if target_piece.color == p.color => continue,
+            // The square is free or holds an enemy piece: capture
+            _ => moves.push(Move::new(square, target_square)),
         }
     }
 

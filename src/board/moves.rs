@@ -1,15 +1,11 @@
-use super::piece::*;
+use super::piece::Kind;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Move {
     start: i32,
     target: i32,
     promotion: Option<Kind>, //FIXME: `Kind` allows some impossible promotions
-                             // is_capture: bool
 }
-
-// static DIRECTION_OFFSETS : [i32; 8] = [8, -8, -1, 1, 7, -7, 9, -9];
-//
 
 impl Move {
     pub fn new(start: i32, target: i32) -> Self {
@@ -20,11 +16,11 @@ impl Move {
         }
     }
 
-    pub fn new_with_promotion(start: i32, target: i32, promotion: Option<Kind>) -> Self {
+    pub fn with_promotion(start: i32, target: i32, kind: Kind) -> Self {
         Move {
             start,
             target,
-            promotion,
+            promotion: Some(kind),
         }
     }
 
