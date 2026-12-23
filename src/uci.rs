@@ -11,6 +11,7 @@ use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -18,7 +19,8 @@ use crate::board::{
     square_from_algebraic, square_to_algebraic, Board, Color, Kind, Move, STARTPOS_FEN,
 };
 use crate::eval::Evaluate;
-use crate::search::{search, SearchResult, MATE_SCORE};
+use crate::search::{search_with_tt, SearchResult, MATE_SCORE};
+use crate::tt::TranspositionTable;
 
 // Depth cap for time-limited, clock-allocated and infinite searches:
 // far beyond what any real time limit reaches in practice, so the
@@ -67,6 +69,11 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
     thread::spawn(move || read_stdin(cmd_tx));
 
     let (result_tx, result_rx) = channel::<SearchResult>();
+    // The transposition table persists across `go` commands (a warm
+    // table is worth roughly a ply per move) and is cleared on
+    // `ucinewgame`. The single-worker invariant means the mutex is
+    // uncontended in practice.
+    let tt = Arc::new(Mutex::new(TranspositionTable::new()));
     let mut worker: Option<Worker> = None;
 
     loop {
@@ -82,7 +89,10 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
             Ok(line) => match line.split_whitespace().next() {
                 Some("uci") => print_id(),
                 Some("isready") => println!("readyok"),
-                Some("ucinewgame") => stop_worker(&mut worker, &result_rx),
+                Some("ucinewgame") => {
+                    stop_worker(&mut worker, &result_rx);
+                    tt.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                }
                 Some("position") => {
                     // A new position supersedes any running search:
                     // stop it so no stale bestmove is printed
@@ -103,7 +113,7 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
                         }
                     };
                     stop_worker(&mut worker, &result_rx);
-                    worker = Some(spawn_search(&board, &eval, params, &result_tx));
+                    worker = Some(spawn_search(&board, &eval, params, &result_tx, Arc::clone(&tt)));
                 }
                 Some("stop") => {
                     if let Some(w) = &worker {
@@ -175,6 +185,7 @@ fn spawn_search(
     eval: &Arc<dyn Evaluate + Send + Sync>,
     params: GoParams,
     result_tx: &Sender<SearchResult>,
+    tt: Arc<Mutex<TranspositionTable>>,
 ) -> Worker {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
@@ -182,12 +193,17 @@ fn spawn_search(
     let board = board.clone();
     let eval = Arc::clone(eval);
     let handle = thread::spawn(move || {
-        let result = search(
+        // Held for the whole search: the single-worker invariant means
+        // no one else needs the table meanwhile. A poisoned lock (worker
+        // panic) is recovered by taking the inner table.
+        let mut table = tt.lock().unwrap_or_else(|e| e.into_inner());
+        let result = search_with_tt(
             &board,
             &*eval,
             params.max_depth,
             params.time_limit,
             Some(flag.as_ref()),
+            &mut table,
         );
         let _ = tx.send(result);
     });

@@ -1,16 +1,18 @@
 mod moves;
 mod piece;
+pub(crate) mod zobrist;
 
 pub use moves::Move;
 pub use piece::{Color, Kind, Piece};
 use piece::generate_piece_moves;
+use zobrist::{castling_key, compute_key, ep_key, piece_key, SIDE_KEY};
 
 // The standard starting position, shared by the UCI layer and the demo
 pub(crate) const STARTPOS_FEN: &str =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct CastlingRights {
+pub(crate) struct CastlingRights {
     long_side: bool,
     short_side: bool,
 }
@@ -29,6 +31,9 @@ pub struct Board {
     // and the fullmove number (incremented after each black move)
     halfmove_clock: u32,
     fullmove_number: u32,
+
+    // Zobrist position key, maintained incrementally by make_move
+    key: u64,
 }
 
 impl Board {
@@ -125,7 +130,7 @@ impl Board {
             .parse::<u32>()
             .map_err(|_| "Invalid FEN string: invalid fullmove number")?;
 
-        Ok(Board {
+        let mut board = Board {
             pieces,
             turn,
             white_castling_rights,
@@ -133,7 +138,10 @@ impl Board {
             en_passant,
             halfmove_clock,
             fullmove_number,
-        })
+            key: 0,
+        };
+        board.key = compute_key(&board);
+        Ok(board)
     }
 
     // Generates pseudo-legal moves: moves leaving the king in check are
@@ -370,6 +378,15 @@ impl Board {
         };
         let captured_piece = board.pieces[target as usize];
 
+        // Key updates: XOR out the old state here, XOR in the new state
+        // as the board is mutated below (XOR is order-independent)
+        board.key ^= piece_key(piece, start);
+        board.key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
+        board.key ^= ep_key(board.en_passant);
+        if let Some(captured) = captured_piece {
+            board.key ^= piece_key(captured, target);
+        }
+
         let is_pawn = piece.kind == Kind::Pawn;
         let castling = self.is_castling(m);
         let en_passant_capture = self.is_en_passant(m);
@@ -377,16 +394,19 @@ impl Board {
         let capture = captured_piece.is_some() || en_passant_capture;
 
         // Move the piece, promoting it if needed
-        board.pieces[target as usize] = match m.promotion() {
-            Some(kind) => Some(Piece::new(piece.color, kind)),
-            None => Some(piece),
+        let placed = match m.promotion() {
+            Some(kind) => Piece::new(piece.color, kind),
+            None => piece,
         };
+        board.pieces[target as usize] = Some(placed);
         board.pieces[start as usize] = None;
+        board.key ^= piece_key(placed, target);
 
         if en_passant_capture {
             // Remove the captured pawn, which is behind the target square
             let captured_square = target - piece.color.forward_offset();
             board.pieces[captured_square as usize] = None;
+            board.key ^= piece_key(Piece::new(piece.color.opposite(), Kind::Pawn), captured_square);
         }
 
         if castling {
@@ -409,6 +429,8 @@ impl Board {
                 );
                 board.pieces[rook_target as usize] = Some(rook);
                 board.pieces[rook_start as usize] = None;
+                board.key ^= piece_key(rook, rook_start);
+                board.key ^= piece_key(rook, rook_target);
             }
         }
 
@@ -426,10 +448,12 @@ impl Board {
         {
             clear_rook_castling_right(&mut board, target, color);
         }
+        board.key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
 
         // A double pawn push creates an en passant possibility,
         // any other move clears it
         board.en_passant = is_double_push.then_some((start + target) / 2);
+        board.key ^= ep_key(board.en_passant);
 
         // Update the move counters (saturating: an absurd FEN counter
         // must not overflow and panic the main thread)
@@ -443,8 +467,60 @@ impl Board {
         }
 
         board.turn = self.turn.opposite();
+        board.key ^= SIDE_KEY;
 
         board
+    }
+
+    // Return a new board with the turn passed (a "null move"): the side
+    // to move flips, the en passant square is cleared and the counters
+    // advance. Used by null-move pruning, which only calls it when the
+    // side to move is not in check.
+    pub fn make_null_move(&self) -> Self {
+        let mut board = self.clone();
+        board.key ^= ep_key(self.en_passant);
+        board.en_passant = None;
+        board.key ^= SIDE_KEY;
+        board.turn = self.turn.opposite();
+        board.halfmove_clock = board.halfmove_clock.saturating_add(1);
+        if self.turn == Color::Black {
+            board.fullmove_number = board.fullmove_number.saturating_add(1);
+        }
+        board
+    }
+
+    // The Zobrist key of the position
+    pub(crate) fn key(&self) -> u64 {
+        self.key
+    }
+
+    // Halfmoves since the last pawn move or capture (50-move rule)
+    pub(crate) fn halfmove_clock(&self) -> u32 {
+        self.halfmove_clock
+    }
+
+    // Does the given side have any piece besides pawns and the king?
+    // Guards null-move pruning against zugzwang endgames.
+    pub(crate) fn has_non_pawn_material(&self, color: Color) -> bool {
+        self.pieces
+            .iter()
+            .flatten()
+            .any(|p| p.color == color && p.kind != Kind::Pawn && p.kind != Kind::King)
+    }
+
+    // Is the material insufficient to mate (a dead position)? True for
+    // K vs K, K+B vs K and K+N vs K. Richer cases (K+B vs K+B, K+N vs
+    // K+N) are left to the referee. Used by the search's draw knowledge.
+    pub(crate) fn has_insufficient_material(&self) -> bool {
+        let mut minors = 0;
+        for piece in self.pieces.iter().flatten() {
+            match piece.kind {
+                Kind::Pawn | Kind::Rook | Kind::Queen => return false,
+                Kind::Bishop | Kind::Knight => minors += 1,
+                Kind::King => {}
+            }
+        }
+        minors <= 1
     }
 
     // Convert the board to a FEN string

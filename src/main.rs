@@ -1,6 +1,7 @@
 mod board;
 mod eval;
 mod search;
+mod tt;
 mod uci;
 
 use std::sync::Arc;
@@ -1826,6 +1827,255 @@ mod tests {
             (b.best_move, b.score, b.depth, b.nodes),
             "a clear stop flag changes nothing"
         );
+    }
+
+    // ---- Phase 4.5: Zobrist keys, transposition table, draw knowledge ----
+
+    use crate::board::zobrist;
+    use crate::tt;
+
+    #[test]
+    fn test_zobrist_key_consistency() {
+        // The incremental key updates in make_move must match a
+        // from-scratch computation after every move, across the special
+        // cases: castling, en passant, promotion, castling-rights loss.
+        type Step = (i32, i32, Option<Kind>);
+        type Case = (&'static str, &'static [Step]);
+        let cases: &[Case] = &[
+            // White short castling, black long castling, then a rook
+            // move that drops a castling right
+            (
+                "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+                &[(4, 6, None), (60, 58, None), (0, 8, None)],
+            ),
+            // En passant capture
+            ("8/8/8/3pP3/8/8/8/K6k w - d6 0 1", &[(36, 43, None)]),
+            // Rook captured on its corner square drops that castling right
+            ("r3k3/8/8/8/8/8/8/R3K3 w Qq - 0 1", &[(0, 56, None)]),
+            // Promotion with a capture
+            (
+                "1r6/2P5/8/8/8/8/8/k6K w - - 0 1",
+                &[(50, 57, Some(Kind::Queen))],
+            ),
+        ];
+        for (fen, moves) in cases {
+            let mut board = Board::from_fen(fen).unwrap();
+            assert_eq!(
+                board.key(),
+                zobrist::compute_key(&board),
+                "initial key: {fen}"
+            );
+            for &(start, target, promo) in *moves {
+                let m = find_move(&board, start, target, promo);
+                board = board.make_move(&m);
+                assert_eq!(
+                    board.key(),
+                    zobrist::compute_key(&board),
+                    "key after {start}->{target} from {fen}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_zobrist_random_playouts() {
+        // 400 plies of deterministic random play (LCG, no external
+        // dependencies), asserting the incremental key matches the
+        // from-scratch computation at every step
+        let mut state = 0x1234_5678u64;
+        let mut board = Board::from_fen(STARTPOS_FEN).unwrap();
+        for ply in 0..400 {
+            assert_eq!(
+                board.key(),
+                zobrist::compute_key(&board),
+                "key mismatch at ply {ply}"
+            );
+            let moves = board.generate_legal_moves();
+            if moves.is_empty() {
+                board = Board::from_fen(STARTPOS_FEN).unwrap();
+                continue;
+            }
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            board = board.make_move(&moves[(state >> 33) as usize % moves.len()]);
+        }
+    }
+
+    #[test]
+    fn test_zobrist_transposition() {
+        // The same position reached by a different move order has the
+        // same key: 1.Nf3 Nf6 2.Ng1 Ng8 returns to the startpos
+        let mut board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let start_key = board.key();
+        for (start, target) in [(6, 21), (62, 45), (21, 6), (45, 62)] {
+            let m = find_move(&board, start, target, None);
+            board = board.make_move(&m);
+        }
+        assert_eq!(board.key(), start_key, "knight shuffle returns to startpos");
+        // The halfmove clock differs but is not part of the key, which
+        // is what repetition detection requires
+        assert_eq!(board.halfmove_clock(), 4);
+    }
+
+    #[test]
+    fn test_tt_mate_score_normalization() {
+        // Mate scores are stored relative to the storing node and
+        // denormalized on probe at any other ply
+        for ply in [0u32, 3, 7] {
+            let win = MATE_SCORE - 5;
+            let stored = tt::store_score(win, ply);
+            assert_eq!(tt::probe_score(stored, ply), win, "win round-trip at ply {ply}");
+            assert_eq!(tt::probe_score(stored, ply + 2), win - 2);
+
+            let loss = -MATE_SCORE + 5;
+            let stored = tt::store_score(loss, ply);
+            assert_eq!(tt::probe_score(stored, ply), loss, "loss round-trip at ply {ply}");
+            assert_eq!(tt::probe_score(stored, ply + 2), loss + 2);
+        }
+        // Non-mate scores are stored unchanged
+        assert_eq!(tt::store_score(42, 5), 42);
+        assert_eq!(tt::probe_score(42, 5), 42);
+    }
+
+    #[test]
+    fn test_tt_probe_store() {
+        let mut table = tt::TranspositionTable::new();
+        assert!(table.probe(12_345).is_none(), "empty table");
+
+        let m = Move::new(12, 28);
+        table.store(12_345, 5, 100, tt::Flag::Exact, Some(m), 0);
+        let entry = table.probe(12_345).expect("stored entry");
+        assert_eq!(entry.score, 100);
+        assert_eq!(entry.depth, 5);
+        assert_eq!(entry.flag, tt::Flag::Exact);
+        assert_eq!(entry.best, Some(m));
+
+        // Same slot, different key: depth-preferred replacement
+        let key_a = 12_345u64;
+        let key_b = key_a + tt::TT_SIZE as u64;
+        table.store(key_b, 3, 50, tt::Flag::Lower, None, 0);
+        assert!(table.probe(key_a).is_some(), "shallower collision kept out");
+        assert!(table.probe(key_b).is_none(), "shallower entry rejected");
+        table.store(key_b, 9, 50, tt::Flag::Lower, None, 0);
+        assert!(table.probe(key_a).is_none(), "deeper collision evicts");
+        assert!(table.probe(key_b).is_some(), "deeper entry stored");
+
+        // A shallower same-key store does not evict the deeper entry
+        table.store(key_b, 4, 77, tt::Flag::Exact, None, 0);
+        let entry = table.probe(key_b).expect("deeper entry kept");
+        assert_eq!(entry.depth, 9);
+        assert_eq!(entry.score, 50);
+    }
+
+    #[test]
+    fn test_null_move_key() {
+        // make_null_move must maintain the key exactly like a from-scratch
+        // computation: ep cleared, side flipped, pieces and rights untouched
+        for fen in [
+            STARTPOS_FEN,
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let null = board.make_null_move();
+            assert_eq!(null.key(), zobrist::compute_key(&null), "null key: {fen}");
+            assert_eq!(null.turn(), board.turn().opposite());
+            assert_eq!(null.halfmove_clock(), board.halfmove_clock() + 1);
+        }
+    }
+
+    #[test]
+    fn test_insufficient_material() {
+        assert!(
+            Board::from_fen("7k/8/8/8/8/8/8/K7 w - - 0 1")
+                .unwrap()
+                .has_insufficient_material(),
+            "K vs K"
+        );
+        assert!(
+            Board::from_fen("7k/8/8/8/8/8/8/KB6 w - - 0 1")
+                .unwrap()
+                .has_insufficient_material(),
+            "KB vs K"
+        );
+        assert!(
+            Board::from_fen("7k/8/8/8/8/8/8/KN6 w - - 0 1")
+                .unwrap()
+                .has_insufficient_material(),
+            "KN vs K"
+        );
+        assert!(
+            !Board::from_fen("7k/8/8/8/8/8/8/KR6 w - - 0 1")
+                .unwrap()
+                .has_insufficient_material(),
+            "KR vs K can mate"
+        );
+        assert!(
+            !Board::from_fen("7k/8/8/8/8/8/6b1/KB6 w - - 0 1")
+                .unwrap()
+                .has_insufficient_material(),
+            "KB vs KB is left to the referee"
+        );
+        // The search treats insufficient material as a draw
+        let bare = Board::from_fen("7k/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
+        assert!(search::is_draw(&bare, &[]), "K vs K is a draw in search");
+    }
+
+    #[test]
+    fn test_search_deep_mate() {
+        // Mate-in-3 positions verified with an independent python-chess
+        // mate solver (/tmp/mate_solver.py). At depth 6 the null-move
+        // pruning is active at interior nodes (depth >= 4), so this
+        // pins that pruning never misses or mis-scores a forced mate.
+        // Mate in 3 = mate at ply 5, so the root score is MATE_SCORE - 5.
+        for fen in [
+            "1R6/8/8/8/8/7k/4K3/8 w - - 0 1",
+            "k7/8/8/1K6/8/8/8/1R6 w - - 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let result = search(&board, &BasicEval, 6, None, None);
+            assert_eq!(
+                result.score,
+                MATE_SCORE - 5,
+                "mate in 3 found at the right distance: {fen}"
+            );
+            assert!(result.best_move.is_some(), "a mating move is returned: {fen}");
+        }
+    }
+
+    #[test]
+    fn test_draw_detection() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        assert!(!search::is_draw(&board, &[]), "fresh position is not a draw");
+
+        // 50-move rule
+        let tired =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 100 40").unwrap();
+        assert!(search::is_draw(&tired, &[]), "halfmove 100 is a draw");
+
+        // Repetition: the position's key earlier in the path
+        let key = board.key();
+        assert!(
+            search::is_draw(&board, &[key, 999, key]),
+            "repeated key is a draw"
+        );
+        // The current node's own key (last in path) does not count
+        assert!(
+            !search::is_draw(&board, &[999, key]),
+            "current node is not its own ancestor"
+        );
+    }
+
+    #[test]
+    fn test_search_fifty_move_draw() {
+        // No pawns and no captures available: at halfmove 100 every
+        // child is a draw, so the root score is 0 (but a legal move is
+        // still returned)
+        let board = Board::from_fen("7k/8/8/8/8/8/8/R5K1 w - - 100 60").unwrap();
+        let result = search(&board, &BasicEval, 3, None, None);
+        assert_eq!(result.score, 0, "50-move rule caps the score at a draw");
+        assert!(result.best_move.is_some(), "a legal move is still returned");
     }
 
     // ---- Perft ----
