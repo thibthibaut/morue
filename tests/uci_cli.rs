@@ -257,3 +257,35 @@ fn new_go_discards_stale_result() {
 
     engine.quit();
 }
+
+#[test]
+fn go_infinite_waits_for_stop_even_after_finding_mate() {
+    let mut engine = spawn_engine();
+    // Forced mate in 1 (e1e8): search finishes immediately at depth 1,
+    // but per UCI spec `go infinite` must not print `bestmove` until `stop`.
+    engine.send("position fen 6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1");
+    engine.send("go infinite");
+    thread::sleep(Duration::from_millis(200));
+
+    engine.send("isready");
+    let before_stop = engine.read_until("readyok", Duration::from_secs(5));
+    assert_eq!(
+        Engine::bestmove_count(&before_stop),
+        0,
+        "go infinite must not emit bestmove before stop: {before_stop:?}"
+    );
+
+    engine.send("stop");
+    let after_stop = engine.read_until("bestmove ", Duration::from_secs(5));
+    assert_eq!(
+        Engine::bestmove_count(&after_stop),
+        1,
+        "stop must flush exactly one bestmove: {after_stop:?}"
+    );
+    assert!(
+        after_stop.iter().any(|l| l == "bestmove e1e8"),
+        "expected bestmove e1e8 in {after_stop:?}"
+    );
+
+    engine.quit();
+}

@@ -43,6 +43,7 @@ const MAX_MOVETIME_MS: u64 = 3_600_000;
 pub(crate) struct GoParams {
     pub(crate) max_depth: u32,
     pub(crate) time_limit: Option<Duration>,
+    pub(crate) infinite: bool,
 }
 
 // A running search worker: set the flag to interrupt it, join the
@@ -50,6 +51,8 @@ pub(crate) struct GoParams {
 struct Worker {
     stop: Arc<AtomicBool>,
     handle: JoinHandle<()>,
+    infinite: bool,
+    stop_requested: bool,
 }
 
 // Run the UCI loop until `quit` or stdin closes. The evaluation is
@@ -68,13 +71,24 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
 
     let (result_tx, result_rx) = channel::<SearchResult>();
     let mut worker: Option<Worker> = None;
+    let mut pending_infinite_result: Option<SearchResult> = None;
 
     loop {
         // Print the result of a finished search, if any
         if let Ok(result) = result_rx.try_recv() {
-            print_result(&result);
+            let hold_for_stop = worker
+                .as_ref()
+                .is_some_and(|w| w.infinite && !w.stop_requested);
             if let Some(w) = worker.take() {
                 join_worker(w);
+            }
+            if hold_for_stop {
+                // UCI `go infinite` must not emit `bestmove` until `stop` arrives:
+                // report the info line now and hold `bestmove` for `stop`.
+                println!("{}", format_info(&result));
+                pending_infinite_result = Some(result);
+            } else {
+                print_result(&result);
             }
         }
 
@@ -82,11 +96,13 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
             Ok(line) => match line.split_whitespace().next() {
                 Some("uci") => print_id(),
                 Some("isready") => println!("readyok"),
-                Some("ucinewgame") => stop_worker(&mut worker, &result_rx),
+                Some("ucinewgame") => {
+                    stop_worker(&mut worker, &result_rx, &mut pending_infinite_result);
+                }
                 Some("position") => {
                     // A new position supersedes any running search:
                     // stop it so no stale bestmove is printed
-                    stop_worker(&mut worker, &result_rx);
+                    stop_worker(&mut worker, &result_rx, &mut pending_infinite_result);
                     handle_position(&line, &mut board);
                 }
                 Some("go") => {
@@ -99,19 +115,23 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
                             GoParams {
                                 max_depth: UNLIMITED_DEPTH,
                                 time_limit: Some(Duration::from_millis(FAIL_SAFE_MOVETIME_MS)),
+                                infinite: false,
                             }
                         }
                     };
-                    stop_worker(&mut worker, &result_rx);
+                    stop_worker(&mut worker, &result_rx, &mut pending_infinite_result);
                     worker = Some(spawn_search(&board, &eval, params, &result_tx));
                 }
                 Some("stop") => {
-                    if let Some(w) = &worker {
+                    if let Some(w) = &mut worker {
+                        w.stop_requested = true;
                         w.stop.store(true, Ordering::Relaxed);
+                    } else if let Some(result) = pending_infinite_result.take() {
+                        println!("{}", format_bestmove(&result));
                     }
                 }
                 Some("quit") => {
-                    stop_worker(&mut worker, &result_rx);
+                    stop_worker(&mut worker, &result_rx, &mut pending_infinite_result);
                     break;
                 }
                 _ => {} // unknown commands are ignored
@@ -119,7 +139,7 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 // stdin closed: stop any search before leaving
-                stop_worker(&mut worker, &result_rx);
+                stop_worker(&mut worker, &result_rx, &mut pending_infinite_result);
                 break;
             }
         }
@@ -156,7 +176,12 @@ fn print_id() {
 // waiting for bestmove) therefore discards the stopped search's
 // result; clients that pipeline this way get one bestmove for the
 // new `go` only.
-fn stop_worker(worker: &mut Option<Worker>, result_rx: &Receiver<SearchResult>) {
+fn stop_worker(
+    worker: &mut Option<Worker>,
+    result_rx: &Receiver<SearchResult>,
+    pending_infinite_result: &mut Option<SearchResult>,
+) {
+    pending_infinite_result.take();
     if let Some(w) = worker.take() {
         w.stop.store(true, Ordering::Relaxed);
         join_worker(w);
@@ -181,6 +206,7 @@ fn spawn_search(
     let tx = result_tx.clone();
     let board = board.clone();
     let eval = Arc::clone(eval);
+    let infinite = params.infinite;
     let handle = thread::spawn(move || {
         let result = search(
             &board,
@@ -191,7 +217,12 @@ fn spawn_search(
         );
         let _ = tx.send(result);
     });
-    Worker { stop, handle }
+    Worker {
+        stop,
+        handle,
+        infinite,
+        stop_requested: false,
+    }
 }
 
 // `position startpos [moves ...]` / `position fen <6 fields> [moves ...]`.
@@ -347,6 +378,7 @@ pub(crate) fn parse_go(line: &str, turn: Color) -> Option<GoParams> {
     Some(GoParams {
         max_depth,
         time_limit,
+        infinite,
     })
 }
 
