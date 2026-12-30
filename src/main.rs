@@ -120,10 +120,39 @@ fn perft_stats(board: &Board, depth: u32) -> PerftStats {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--demo") {
-        demo();
-    } else {
-        uci::run(Arc::new(BasicEval));
+    match std::env::args().nth(1).as_deref() {
+        Some("--demo") => demo(),
+        Some("--eval") => eval_batch(),
+        _ => uci::run(Arc::new(BasicEval)),
+    }
+}
+
+// Batch evaluation mode (`moruesec --eval`): read FEN lines from stdin
+// (4 or 6 fields; 4-field FENs get " 0 1" appended) and print the
+// BasicEval score in centipawns, one per line, or "ERROR" for invalid
+// input. Used by the heuristic-learning measurement loop to score
+// positions in bulk.
+fn eval_batch() {
+    use std::io::BufRead;
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let fen = line.trim();
+        if fen.is_empty() {
+            continue;
+        }
+        let fen = if fen.split_whitespace().count() == 4 {
+            format!("{fen} 0 1")
+        } else {
+            fen.to_string()
+        };
+        match Board::from_fen(&fen) {
+            Ok(board) => {
+                let score = BasicEval.evaluate(&board);
+                println!("{score}");
+            }
+            Err(_) => println!("ERROR"),
+        }
     }
 }
 
