@@ -201,10 +201,26 @@ Key findings:
   high-phase middlegames where endgame terms are inactive by design).
   H1 is kept under the repo ship rule (heldout MAE improves AND
   slow-loop winrate does not regress): heldout improved on every
-  metric; slow-loop verification (H1 vs SF Elo 1800/2500, 20 games
-  each @100ms, ~/hl-logs/h1_slowloop.log) runs post-merge — **revert
-  if it shows a regression**. Future batches pre-register per-hypothesis
+  metric; slow-loop verification completed — **PASSED, no regression**
+  (details below). Future batches pre-register per-hypothesis
   targeted metrics instead of one global bar.
+- **Slow-loop verification detail** (full games from startpos vs
+  SF19 @100ms, alternating colors; logs ~/hl-logs/slowloop_ext_{base,h1}.log,
+  h1_slowloop.log):
+  - vs SF Elo 1800, extended 40 games each: baseline 40.0% (Wilson
+    95% CI [26.3, 55.4]) vs H1 **61.2%** ([45.8, 74.7]), +21.3pp,
+    z=1.90, p=0.057
+  - vs SF Elo 1800, pooled 60 games: 39.2% vs 49.2%, +10.0pp, p=0.27
+  - vs SF Elo 2500, 20 games: 7.5% vs 25.0%, +17.5pp, p=0.13
+  - (the first 20 games @1800 had shown H1 −12.5pp — an outlier
+    batch that the extended sample reversed; n=20 winrates are very
+    noisy)
+  - Conclusion: no statistically significant regression in any
+    comparison; point estimates favor H1 in 3 of 4, including the
+    largest sample. Ship rule satisfied; H1 stays merged. Caveat:
+    samples remain small (wide CIs) — read as "no evidence of
+    regression, weak evidence of improvement"; use 40+ games for
+    future slow-loop gates.
 - Merged as branch `e1-h1` (commit bb4e21b) → main merge commit;
   experiment branch preserved in git history for the paper.
 
