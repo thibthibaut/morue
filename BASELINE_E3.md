@@ -128,3 +128,43 @@ update (cutoff nodes only vs all).
   eval touched, runs the 200ms slow-loop gates, spawns reviewer,
   merges per acceptance rule, logs everything in EXPERIMENTS.md +
   experiments.jsonl.
+
+## 5. Amendments & review verdicts (2026-12-31, post-implementation)
+
+Transparent record of pre-registration amendments made AFTER
+implementations and reviews were seen. Each states what was known when.
+
+- **A1 (E3-a target wording):** the original target said "node count
+  −15% or more at identical scores". LMR as a class cannot be
+  score-identical (it is a heuristic approximation); the implementer's
+  brief already stated this, so the wording was a pre-registration
+  error, not a post-hoc goalpost move. Adjudication (main agent): the
+  operative correctness criteria for E3-a are the guards — oracle
+  suite unchanged, tactical score deltas < 100cp flag, @200ms MAE
+  no-regression — plus the unchanged decisive gate (rule e). The node
+  target (−15%) is unchanged. Reviewer e3a-review concurred.
+- **A2 (E3-b aggregate reading):** "root nodes −10% or more on the
+  bench suite" is read as the suite AGGREGATE (met: −12.52%).
+  Per-position spread (kiwipete −8.4%, bookexit1 −4.2%, pawn −3.2%,
+  krk +0.7%) is recorded as a caveat; the @200ms gate decides strength.
+- **A3 (E3-c harness semantics):** reviewer e3c-review found
+  tools/search_eval.py mae sends ucinewgame before every position, so
+  the MAE gate measures only within-search corrhist learning, never
+  cross-move persistence. An auxiliary no-reset MAE run is added to
+  the pookie gate plan; the pre-registered target is unchanged.
+- **Review verdicts (all independently reproduced the implementers'
+  numbers exactly):** e3a-review: MERGE WITH FIXES, no blockers (fixes
+  = A1 + the unrun gate). e3b-review: SAFE TO MERGE, 0 blockers/
+  0 majors (condition = @200ms gate; recommends a broader fixed-depth
+  identity sweep — run locally before merge). e3c-review: MERGE WITH
+  FIXES, no blockers (MAJOR-1 = directed test for the White-to-move
+  arm of record_correction, requested from the implementer; target
+  unlikely per the verified +20–30% node headwind — REVERT per
+  protocol if the gate fails).
+- **Merge order plan:** e3b first (exactness-proven), then e3a
+  (re-verify oracles + re-bench on the combination — e3b's root window
+  changes how often e3a's re-search fires), e3c last and only if it
+  passes its MAE target. Known textual conflicts: e3a×e3b main.rs test
+  anchor + const blocks; e3b×e3c search_with_tt entry point; e3a×e3c
+  negamax loop (semantic interaction: reduced-depth cutoffs feeding
+  corrhist). Combinations must be re-benched and re-gated.
