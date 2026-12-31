@@ -228,111 +228,9 @@ impl Board {
         !self.attackers_to(square, by_color).is_empty()
     }
 
-    // Walk along a ray from `square` and return the first piece
-    // encountered, if any
-    fn first_piece_on_ray(&self, square: i32, step: i32) -> Option<(i32, Piece)> {
-        let mut target = square + step;
-        let mut previous_file = square % 8;
-
-        while (0..64).contains(&target) {
-            // Stop when we wrap around the files
-            if (previous_file == 0 && target % 8 == 7)
-                || (previous_file == 7 && target % 8 == 0)
-            {
-                break;
-            }
-            previous_file = target % 8;
-
-            if let Some(p) = self.pieces[target as usize] {
-                return Some((target, p));
-            }
-            target += step;
-        }
-
-        None
-    }
-
     // List the squares of the pieces of the given color that attack a square
     pub fn attackers_to(&self, square: i32, by_color: Color) -> Vec<i32> {
-        let mut attackers = Vec::new();
-        let file = square % 8;
-        let rank = square / 8;
-
-        // Pawn attacks: a pawn attacks one rank ahead of it, so look one
-        // rank behind the square for attacking pawns
-        let pawn_rank = rank - by_color.forward_offset() / 8;
-        if (0..8).contains(&pawn_rank) {
-            for pawn_file in [file - 1, file + 1] {
-                if (0..8).contains(&pawn_file) {
-                    let s = pawn_rank * 8 + pawn_file;
-                    if let Some(p) = self.pieces[s as usize] {
-                        if p.color == by_color && p.kind == Kind::Pawn {
-                            attackers.push(s);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Knight attacks
-        for (df, dr) in [
-            (1, 2),
-            (2, 1),
-            (2, -1),
-            (1, -2),
-            (-1, -2),
-            (-2, -1),
-            (-2, 1),
-            (-1, 2),
-        ] {
-            let f = file + df;
-            let r = rank + dr;
-            if (0..8).contains(&f) && (0..8).contains(&r) {
-                let s = r * 8 + f;
-                if let Some(p) = self.pieces[s as usize] {
-                    if p.color == by_color && p.kind == Kind::Knight {
-                        attackers.push(s);
-                    }
-                }
-            }
-        }
-
-        // King attacks
-        for df in [-1, 0, 1] {
-            for dr in [-1, 0, 1] {
-                if df == 0 && dr == 0 {
-                    continue;
-                }
-                let f = file + df;
-                let r = rank + dr;
-                if (0..8).contains(&f) && (0..8).contains(&r) {
-                    let s = r * 8 + f;
-                    if let Some(p) = self.pieces[s as usize] {
-                        if p.color == by_color && p.kind == Kind::King {
-                            attackers.push(s);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Sliding attacks: at most one attacker per ray
-        for step in [8, -8, 1, -1] {
-            if let Some((s, p)) = self.first_piece_on_ray(square, step) {
-                if p.color == by_color && (p.kind == Kind::Rook || p.kind == Kind::Queen) {
-                    attackers.push(s);
-                }
-            }
-        }
-        for step in [9, -9, 7, -7] {
-            if let Some((s, p)) = self.first_piece_on_ray(square, step) {
-                if p.color == by_color && (p.kind == Kind::Bishop || p.kind == Kind::Queen) {
-                    attackers.push(s);
-                }
-            }
-        }
-
-        attackers
+        attackers_to_in(&self.pieces, square, by_color)
     }
 
     // Check whether a move is an en passant capture: a pawn moving
@@ -647,6 +545,122 @@ impl Board {
         println!(" ╰───┴───┴───┴───┴───┴───┴───┴───╯"); // Top border
         println!("   a   b   c   d   e   f   g   h");
     }
+}
+
+// Walk along a ray from `square` on the given square array and return
+// the first piece encountered, if any. The array parameter lets the SEE
+// scan a scratch board whose pieces move during the exchange sequence.
+pub(crate) fn first_piece_on_ray_in(
+    pieces: &[Option<Piece>; 64],
+    square: i32,
+    step: i32,
+) -> Option<(i32, Piece)> {
+    let mut target = square + step;
+    let mut previous_file = square % 8;
+
+    while (0..64).contains(&target) {
+        // Stop when we wrap around the files
+        if (previous_file == 0 && target % 8 == 7) || (previous_file == 7 && target % 8 == 0) {
+            break;
+        }
+        previous_file = target % 8;
+
+        if let Some(p) = pieces[target as usize] {
+            return Some((target, p));
+        }
+        target += step;
+    }
+
+    None
+}
+
+// List the squares of the pieces of the given color that attack a square,
+// on an arbitrary square array (the board's own, or a SEE scratch copy).
+// attackers_to_in is the single implementation of attack detection.
+pub(crate) fn attackers_to_in(
+    pieces: &[Option<Piece>; 64],
+    square: i32,
+    by_color: Color,
+) -> Vec<i32> {
+    let mut attackers = Vec::new();
+    let file = square % 8;
+    let rank = square / 8;
+
+    // Pawn attacks: a pawn attacks one rank ahead of it, so look one
+    // rank behind the square for attacking pawns
+    let pawn_rank = rank - by_color.forward_offset() / 8;
+    if (0..8).contains(&pawn_rank) {
+        for pawn_file in [file - 1, file + 1] {
+            if (0..8).contains(&pawn_file) {
+                let s = pawn_rank * 8 + pawn_file;
+                if let Some(p) = pieces[s as usize] {
+                    if p.color == by_color && p.kind == Kind::Pawn {
+                        attackers.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    // Knight attacks
+    for (df, dr) in [
+        (1, 2),
+        (2, 1),
+        (2, -1),
+        (1, -2),
+        (-1, -2),
+        (-2, -1),
+        (-2, 1),
+        (-1, 2),
+    ] {
+        let f = file + df;
+        let r = rank + dr;
+        if (0..8).contains(&f) && (0..8).contains(&r) {
+            let s = r * 8 + f;
+            if let Some(p) = pieces[s as usize] {
+                if p.color == by_color && p.kind == Kind::Knight {
+                    attackers.push(s);
+                }
+            }
+        }
+    }
+
+    // King attacks
+    for df in [-1, 0, 1] {
+        for dr in [-1, 0, 1] {
+            if df == 0 && dr == 0 {
+                continue;
+            }
+            let f = file + df;
+            let r = rank + dr;
+            if (0..8).contains(&f) && (0..8).contains(&r) {
+                let s = r * 8 + f;
+                if let Some(p) = pieces[s as usize] {
+                    if p.color == by_color && p.kind == Kind::King {
+                        attackers.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    // Sliding attacks: at most one attacker per ray
+    for step in [8, -8, 1, -1] {
+        if let Some((s, p)) = first_piece_on_ray_in(pieces, square, step) {
+            if p.color == by_color && (p.kind == Kind::Rook || p.kind == Kind::Queen) {
+                attackers.push(s);
+            }
+        }
+    }
+    for step in [9, -9, 7, -7] {
+        if let Some((s, p)) = first_piece_on_ray_in(pieces, square, step) {
+            if p.color == by_color && (p.kind == Kind::Bishop || p.kind == Kind::Queen) {
+                attackers.push(s);
+            }
+        }
+    }
+
+    attackers
 }
 
 fn clear_castling_rights(board: &mut Board, color: Color) {

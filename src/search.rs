@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::board::{Board, Color, Kind, Move};
 use crate::eval::Evaluate;
+use crate::see::static_exchange_evaluation;
 use crate::tt::{probe_score, Flag, TranspositionTable};
 
 // Mate scores must sit outside the evaluation range (|eval| stays well
@@ -379,6 +380,24 @@ impl Searcher<'_> {
                 }
                 return alpha;
             }
+            // E4-c V2: prune captures that lose material by SEE (the
+            // exchange sequence nets negative for the capturer). This is
+            // a heuristic, not exactness-preserving: SEE ignores pins and
+            // checks, so a pruned capture can occasionally be best.
+            // Promotions are always kept: SEE counts captured material
+            // only and is blind to the promotion gain, so a
+            // capture-promotion can look losing while actually winning.
+            // The in-check branch above is untouched: all evasions are
+            // searched regardless of SEE.
+            moves.retain(|m| {
+                m.promotion().is_some() || static_exchange_evaluation(board, m) >= 0
+            });
+            if moves.is_empty() {
+                // Every capture was pruned: stand pat. Legal moves exist
+                // (the unpruned list was non-empty), so this is not a
+                // stalemate.
+                return alpha;
+            }
         } else {
             moves = board.generate_legal_moves();
             if moves.is_empty() {
@@ -513,8 +532,9 @@ fn piece_rank(kind: Kind) -> i32 {
 }
 
 // Order moves for alpha-beta, highest score first. Score bands:
-// capture-promotions (1105..=1165), captures (1004..=1059, MVV-LVA:
-// most valuable victim, least valuable attacker), killers (500),
+// capture-promotions (1057..=1155), captures (956..=1049, ordered by
+// SEE: the material outcome of the exchange sequence, with the old
+// MVV-LVA term as a tiebreak inside equal SEE buckets), killers (500),
 // promotions (101..=106), quiet moves (0). Killers sit between captures
 // and the rest, matching the usual TT move -> captures -> killers ->
 // quiets ordering.
@@ -547,7 +567,16 @@ fn move_score(board: &Board, m: &Move, killers: &[Option<Move>; 2]) -> i32 {
             Some(p) => piece_rank(p.kind),
             None => 0,
         };
-        score += 1000 + 10 * victim - attacker;
+        // E4-c V1: order captures by SEE (the material outcome of the
+        // exchange sequence on the target square) instead of pure
+        // MVV-LVA. The SEE term is scaled by 10 and clamped so captures
+        // stay inside their band: above killers (500) and below
+        // capture-promotions (which add 101..=106 on top). The old
+        // MVV-LVA term, scaled to 0..=5, breaks ties between captures
+        // whose SEE lands in the same bucket (SEE values are multiples
+        // of 10, so the division is exact).
+        let see = static_exchange_evaluation(board, m);
+        score += 1000 + (see / 10).clamp(-44, 44) + (10 * victim - attacker) / 10;
     }
     score
 }

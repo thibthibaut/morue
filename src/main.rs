@@ -1,6 +1,7 @@
 mod board;
 mod eval;
 mod search;
+mod see;
 mod tt;
 mod uci;
 
@@ -1710,6 +1711,139 @@ mod tests {
             result.nodes < 1000,
             "alpha-beta + MVV-LVA must prune; got {} nodes",
             result.nodes
+        );
+    }
+
+    // ---- SEE (static exchange evaluation) ----
+
+    // Shorthand: SEE of the generated move start->target (with an
+    // optional promotion) in the given FEN
+    fn see_of(fen: &str, start: i32, target: i32, promotion: Option<Kind>) -> i32 {
+        let board = Board::from_fen(fen).unwrap();
+        let m = find_move(&board, start, target, promotion);
+        see::static_exchange_evaluation(&board, &m)
+    }
+
+    #[test]
+    fn test_see_queen_takes_defended_pawn() {
+        // Qxd5 wins a pawn but Rxd5 recaptures the queen: 100 - 900
+        let defended = "3rk3/8/8/3p4/8/8/8/3QK3 w - - 0 1";
+        assert_eq!(see_of(defended, 3, 35, None), -800, "Qxd5?? Rxd5");
+        // Same capture with no defender: a clean pawn
+        let undefended = "4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1";
+        assert_eq!(see_of(undefended, 3, 35, None), 100, "Qxd5 wins a pawn");
+    }
+
+    #[test]
+    fn test_see_hanging_queen() {
+        // exd5 wins the black queen with no recapture
+        let fen = "4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1";
+        assert_eq!(see_of(fen, 28, 35, None), 900, "exd5 wins the queen");
+    }
+
+    #[test]
+    fn test_see_exchange_sequence() {
+        // Rxd5 (pawn), Rxd5 (rook), Nxd5 (rook): white nets the pawn,
+        // and black is indifferent between recapturing and standing pat
+        // (both leave white +100), so the backward pass must not let
+        // black's recapture change the outcome
+        let fen = "3rk3/8/8/3p4/5N2/8/8/3RK3 w - - 0 1";
+        assert_eq!(see_of(fen, 3, 35, None), 100, "Rxd5 nets a pawn");
+    }
+
+    #[test]
+    fn test_see_defender_stands_pat() {
+        // Rxd5 (pawn); the black queen "defends" d5, but Qxd5 loses the
+        // queen to Bxd5, so black's optimal choice is to stand pat and
+        // white keeps the pawn. A plain capture-only swap without the
+        // stand-pat option would wrongly report a loss here.
+        let fen = "3qk3/8/8/3p4/8/1B6/8/3RK3 w - - 0 1";
+        assert_eq!(see_of(fen, 3, 35, None), 100, "black stands pat, white keeps the pawn");
+    }
+
+    #[test]
+    fn test_see_en_passant() {
+        // exd6 e.p. wins a pawn with no recapture
+        let clean = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1";
+        assert_eq!(see_of(clean, 36, 43, None), 100, "exd6 e.p. wins a pawn");
+        // Same capture with a black rook on d8 recapturing on d6:
+        // pawn for pawn, net zero
+        let recaptured = "3rk3/8/8/3pP3/8/8/8/4K3 w - d6 0 1";
+        assert_eq!(see_of(recaptured, 36, 43, None), 0, "exd6 e.p. Rxd6 trades pawns");
+    }
+
+    #[test]
+    fn test_see_king_captures() {
+        // The king takes an undefended pawn: a clean +100
+        let undefended = "4k3/8/8/3p4/4K3/8/8/8 w - - 0 1";
+        assert_eq!(see_of(undefended, 28, 35, None), 100, "Kxd5 wins a pawn");
+        // The king takes a pawn "defended" by a rook: SEE models the king
+        // as a 20_000-value attacker that gets recaptured, so the capture
+        // looks catastrophic. In reality the move is illegal (verified
+        // with python-chess) and never reaches SEE from a legal move
+        // list; the test pins the function's modeling anyway.
+        let defended = "3rk3/8/8/3p4/4K3/8/8/8 w - - 0 1";
+        assert_eq!(
+            see_of(defended, 28, 35, None),
+            -19_900,
+            "Kxd5 into a defended square models as losing the king"
+        );
+    }
+
+    #[test]
+    fn test_see_capture_promotion() {
+        // bxa8=Q wins the rook; SEE counts the victim but not the
+        // promotion gain (documented blind spot: +500, not +1300)
+        let undefended = "r3k3/1P6/8/8/8/8/8/4K3 w - - 0 1";
+        assert_eq!(
+            see_of(undefended, 49, 56, Some(Kind::Queen)),
+            500,
+            "bxa8=Q counts the rook only"
+        );
+        // Same capture with a black rook on b8 recapturing the promoted
+        // queen: 500 - 900 = -400. The true outcome is +400 (the
+        // promotion gain is invisible to SEE), which is why pruning on
+        // SEE must keep promotions.
+        let defended = "rr2k3/1P6/8/8/8/8/8/4K3 w - - 0 1";
+        assert_eq!(
+            see_of(defended, 49, 56, Some(Kind::Queen)),
+            -400,
+            "bxa8=Q Rxa8 counts rook minus queen"
+        );
+    }
+
+    #[test]
+    fn test_see_ignores_pins() {
+        // The knight on f6 is pinned to the king on h8 by the bishop on
+        // b2 (verified with python-chess: after Qxd5, Nxd5 is illegal).
+        // SEE ignores pins and counts the knight as a defender, so it
+        // reports -800 where the true outcome is a clean +100. This is
+        // the documented pin blind spot: SEE is conservative here.
+        let fen = "7k/8/5n2/3p4/8/8/1B6/3QK3 w - - 0 1";
+        assert_eq!(see_of(fen, 3, 35, None), -800, "pinned knight still counts as a defender");
+    }
+
+    #[test]
+    fn test_search_quiescence_in_check_keeps_losing_capture_evasion() {
+        // After 1. Nf7+! Black is in check and his ONLY legal evasion is
+        // Rxf7, a capture with SEE -180 (the rook is recaptured by the
+        // b3 bishop; verified with python-chess that f8f7 is the only
+        // legal move and that White has no mate in one). Quiescence must
+        // search in-check evasions regardless of SEE: pruning this
+        // capture would report a phantom checkmate.
+        let evasion_fen = "5r1k/5N2/8/8/8/1B1B4/8/K5R1 b - - 0 1";
+        assert_eq!(
+            see_of(evasion_fen, 61, 53, None),
+            -180,
+            "Rxf7 loses the exchange"
+        );
+        let root = Board::from_fen("5r1k/8/7N/8/8/1B1B4/8/K5R1 w - - 0 1").unwrap();
+        let result = search(&root, &BasicEval, 1, None, None);
+        assert!(result.best_move.is_some(), "a legal move must be found");
+        assert!(
+            result.score < MATE_SCORE / 2,
+            "the in-check evasion must be searched, not pruned into a phantom mate: {}",
+            result.score
         );
     }
 
