@@ -258,6 +258,37 @@ H1 post-merge slow-loop verification vs Elo 1800/2500 running
 (~/hl-logs/h1_slowloop.log); revert H1 if it regresses vs these
 baseline numbers.
 
+### Measurement protocol upgrade (2026-12-31) — competition-style starts + TB adjudication
+
+Research (subagent, sources in pookie ~/hl-logs/ and below): TCEC/CCC
+start games from curated **book-exit** positions, each opening played
+twice with **colors reversed**; CCRL uses startpos + one shared book
+with engines' own books disabled; lichess bots play rated games from
+startpos (lichess-bot framework supports Polyglot books + Syzygy).
+Sources: tcec-chess.com/articles/TCEC_Openings_FAQ.html,
+wiki.chessdom.org/TCEC_Cup_8_rules, computerchess.org.uk/4040/about.html,
+chess.com/news/view/computer-chess-championship-returns-for-blitz-battle,
+github.com/lichess-bot-devs/lichess-bot/wiki/Configure-lichess-bot.
+
+Adopted for the slow loop (tools/match.py, commits d6f0ad3 + 20d916d):
+- `--start-fens FILE --games-per-fen N`: games start from book-exit
+  FENs, colors reversed per pair (variance halving, middlegame focus).
+  50 exits sampled from the dev set (balanced |cp|<=50, >=20 pieces,
+  seed 42) at pookie ~/book_exits.fen.
+- `--syzygy-path DIR --tb-max-pieces 5`: referee-side Syzygy
+  adjudication via python-chess probe_wdl (positions <=5 pieces, no
+  castling/ep, probed at loop top so TB starts adjudicate at 0 plies;
+  cursed wins/blessed losses count as win/loss). 3-4-5-man Syzygy
+  (290 files, 939 MiB) downloaded from tablebase.sesse.net on pookie
+  (~/syzygy), md5-verified against checksum.md5, zero failures.
+  Sequential download with delays — parallel requests get 403
+  rate-limited by the server.
+- Verified: KRK positions adjudicate correctly at 0 plies both colors;
+  full protocol smoke-tested vs SF-1800 (book exits + TB + paired).
+- Engine-side book/TBs deferred: books to Phase 6 (lichess-bot Polyglot
+  config, data file, zero-dep preserved); in-engine Syzygy probing
+  would need a Fathom-scale port — against the zero-dep philosophy.
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
