@@ -528,8 +528,47 @@ now) look clean. Consequences:
   between arms; the merge decision rests on dev target PASS +
   heldout improvement + clean @1800 no-regression, which stand.
 - Absolute strength re-baselined: post-H1 main @100ms book-exit vs
-  SF2500 ≈ 25–31%, not 6%. Earlier absolute Elo estimates taken
-  during contended windows should be treated as lower bounds.
+  SF2500 = **18.8% (7.5/40)** final clean measurement (the 31%
+  mid-run reading was small-sample noise; the contended E2-a-gate
+  reading was 6.2%). Earlier absolute Elo estimates taken during
+  contended windows should be treated as lower bounds.
 - RULE (already known, now enforced): nothing else runs on pookie
   while a movetime gate runs; verify with `uptime` + `ps` before
   launching and before interpreting.
+
+### E3-perf gate final + merge (2026-12-31)
+
+Slow-loop gate, 160 games, book-exit paired (book_exits20.fen,
+games-per-fen 2, colors reversed) + Syzygy TB adjudication vs SF19
+@100ms movetime, clean conditions (load ~1.5, nothing else running;
+old binary preserved as ~/bin/moruesec-pre-e3perf for a possible
+future 200ms gate). Log: ~/hl-logs/e3perf_gate.log.
+
+| Block | main (675d23d) | E3-perf | diff | z | p |
+|---|---|---|---|---|---|
+| vs SF 1800 | 47.5% (19/40) | 43.8% (17.5/40) | −3.7pp | 0.34 | 0.736 |
+| vs SF 2500 | 18.8% (7.5/40) | 13.8% (5.5/40) | −5.0pp | 0.61 | 0.544 |
+| pooled | 33.1% | 28.7% | −4.4pp | 0.60 | 0.549 |
+
+No significant regression in either direction (point estimates
+slightly favor main, well within noise; SE_diff ≈ 7pp). Combined
+with the pre-merge evidence — fixed-depth identity byte-exact,
+bench @100ms nps 1.7–2.9×, @200ms depth gains (kiwipete d2→d3,
+bookexit1 d3→d5), search-eval MAE @30ms no regression (123.5 vs
+124.7, rho 0.479 vs 0.465) — E3-perf meets the perf merge standard:
+exactness preserved + measured speedup + no measured strength
+regression. The 100ms gate showing neutral is expected: depth gains
+materialize at 200ms+ on pookie; the speedup converts to strength at
+longer time controls, not at 100ms.
+
+Merged as 10a2b2c (branch e3-perf) → main merge commit e8c77df.
+Post-merge verification (local): cargo test --release 139+4 pass,
+clippy clean; fixed-depth identity re-verified against pre-merge
+main (ec48ac3 = E2-a only) on 6 positions (kiwipete d5, startpos
+d6, stalemate d6, KRK d6, 2 book exits d5) — byte-exact info lines
++ bestmoves (stalemate e6f7=Kf7! and KRK e2f3=Kf3 match oracles).
+Note: kiwipete d5 post-E2-a reads cp 75 / 205053 nodes vs pre-E2-a
+cp 40 / 351397 — expected, the bishop-pair bonus stops cancelling
+inside the tree once captures unbalance bishop counts; the
+E3-perf exactness claim is vs the same eval, which the post-merge
+check confirms.
