@@ -12,13 +12,16 @@ pub trait Evaluate {
     fn evaluate(&self, board: &Board) -> i32;
 }
 
-// The basic evaluation: classic material values plus piece-square tables
+// The basic evaluation: classic material values plus piece-square
+// tables, plus a flat bonus for holding the bishop pair
 pub struct BasicEval;
 
 impl Evaluate for BasicEval {
     fn evaluate(&self, board: &Board) -> i32 {
         let mut score = 0;
         let phase = game_phase(board);
+        let mut white_bishops = 0;
+        let mut black_bishops = 0;
         for (square, piece) in board.pieces.iter().enumerate() {
             if let Some(p) = piece {
                 let value = material_value(p.kind)
@@ -27,10 +30,37 @@ impl Evaluate for BasicEval {
                     Color::White => value,
                     Color::Black => -value,
                 };
+                if p.kind == Kind::Bishop {
+                    match p.color {
+                        Color::White => white_bishops += 1,
+                        Color::Black => black_bishops += 1,
+                    }
+                }
             }
         }
-        score
+        score + bishop_pair_bonus(white_bishops, black_bishops)
     }
+}
+
+// Flat bonus for holding two or more bishops, in centipawns. The check
+// is count-based: any two bishops earn it, including a same-colored
+// pair created by promotion. Awarded once per side (further bishops
+// add nothing) and symmetric for both colors, so it cancels when both
+// sides hold a pair. Valued at 40 cp; tuning sims and measurement
+// gates are logged in EXPERIMENTS.md (experiment E2-a).
+const BISHOP_PAIR_BONUS: i32 = 40;
+
+// The White-perspective bishop-pair bonus of a position, given each
+// side's bishop count.
+fn bishop_pair_bonus(white_bishops: i32, black_bishops: i32) -> i32 {
+    let mut bonus = 0;
+    if white_bishops >= 2 {
+        bonus += BISHOP_PAIR_BONUS;
+    }
+    if black_bishops >= 2 {
+        bonus -= BISHOP_PAIR_BONUS;
+    }
+    bonus
 }
 
 // Classic material values in centipawns. In a legal game both sides
