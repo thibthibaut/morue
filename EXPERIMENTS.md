@@ -289,6 +289,33 @@ Adopted for the slow loop (tools/match.py, commits d6f0ad3 + 20d916d):
   config, data file, zero-dep preserved); in-engine Syzygy probing
   would need a Fathom-scale port — against the zero-dep philosophy.
 
+### Search-eval medium loop — first baseline (2026-12-31, post-H1 main)
+
+Built tools/search_eval.py (UCI-driven, zero engine changes; commits
+6fdf0b9): `mae` subcommand runs a fixed-movetime search per position
+(ucinewgame clears TT between positions; STM scores negated for Black
+to compare against White-perspective labels; mate scores skipped) and
+`bench` runs a fixed 7-position nodes-to-depth suite — the fast metric
+for search-side HL.
+
+First search-eval baseline (2000 dev positions @50ms, post-H1 main,
+pookie ~/hl-logs/search_eval_baseline.log) vs static eval on the same
+split:
+
+| Metric | Static (depth 0) | Search @50ms |
+|---|---|---|
+| MAE | 138.5 cp | **107.1 cp** |
+| Spearman | 0.294 | **0.407** |
+| sign agreement | 0.755 | **0.830** |
+| depth reached | — | mean 5.0 (min 1, max 64) |
+
+Bench suite @100ms (pookie): startpos d5, kiwipete d2, book exits
+d3/d4, KRK d5 (mate-3 found), pawn endgame d14, tactical d4;
+~125k–810k nps depending on position (SF does ~600k on this CPU and
+reaches ~d20 at 500ms). Search closes ~23% of the static MAE gap and
+most of the ranking gap — but middlegame depth at 100ms is only 1–5
+plies, so search efficiency is a first-class HL target (E3).
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
