@@ -355,6 +355,41 @@ merge conflict in the mirror-test FEN array + evaluate() initializer).
   outputs). E2-b documented an E3 candidate: condition the
   missing-shield penalty on an enemy rook/queen on that file.
 
+### External research: Reckless engine (2026-12-31) — idea borrow-list
+
+Subagent researched github.com/codedeliveryservice/Reckless (cloned
+read-only, HEAD 01a2f98): classical PVS alpha-beta + NNUE, ~3800 Elo
+(SPCC/CCRL #2 claims), ~11k lines Rust. **License: GNU AGPL v3 —
+borrow IDEAS/algorithms only, never code ( algorithms aren't
+copyrightable; copying code would infect morue with AGPL).**
+
+Borrow-list ranked for a zero-dep 64-square-array engine (all verified
+in their source; full report in subagent log):
+1. Correction histories on static eval (pawn/non-pawn keys, optional
+   50-move-clock buckets, continuation corrhist) — biggest
+   bang-for-buck, search-side, works on any representation
+2. Continuation histories (plies 1/2/4/6) + gravity bonus updates
+3. Staged movepicker: TT move → good-noisy (SEE-passed) → quiets →
+   bad-noisy, with SEE pruning in search + qsearch
+4. Aspiration windows with stability-scaled delta + fail-high root
+   depth reduction
+5. LMR with cut_node/tt_pv/history terms (start simple, add terms one
+   at a time; skip their node-hash jitter — hurts reproducibility)
+6. Null-move pruning WITH verification search (we have NMP without
+   verification)
+7. Cheap cluster: lerp() score smoothing on pruning cutoffs, draw
+   randomization, GHI 50-move hash bucket, raw_eval cached in TT
+8. Threat-indexed histories + tactical quiet-ordering terms — needs
+   bitboards; flagged as future-only
+
+Not recommended: their dual-accumulator threat-feature NNUE + Bullet
+training pipeline (training-infrastructure project, and we killed the
+NN path), magic bitboards/setwise SIMD (only relevant to a bitboard
+rewrite), NUMA/packed-key TT (matters at 100+ threads).
+
+Suggested order: #7 → #1 → #4 → #2 → #3 → #5 → #6, each measured with
+the bench suite + search-eval MAE + fixed-depth games. Feeds E3.
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
