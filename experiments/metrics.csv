@@ -62,3 +62,10 @@ E4-c-SEE,e4-c,2026-12-31,search_mae_200ms,100.6,tc200-se2000,clean,vs main 101.2
 E4-c-SEE,e4-c,2026-12-31,search_spearman_200ms,0.452,tc200-se2000,clean,vs main 0.450
 E4-c-SEE,e4-c,2026-12-31,search_sign_200ms,0.868,tc200-se2000,clean,vs main 0.861
 E3-a-LMR,e3-a,2026-12-31,gate_ext_sf1800_200ms,44.4,tc200-bookexit-80g,clean,EXTENDED 80g: vs main 55.6; -11.2pp p~0.16 DIRECTION FLIPPED vs first gate (+17.5pp); pooled across sessions ~neutral
+E4-a-PVS,e4-a,2026-12-31,bench_nodes_d8_delta,-14.4,depth8-bench,clean,target -10% met; 27/27 identity cells; review SAFE; screen pending (part3)
+E4-d-futility,e4-d,2026-12-31,bench_nodes_d6_delta,-38.7,depth6-bench,clean,post-fix draw guard; held-out 30 FENs -47.2% zero drift; review MERGE WITH FIXES (fixes applied); screen pending
+E4-e-makeunmake,e4-e,2026-12-31,bench_time_d7_ratio,0.730,depth7-bench-bestof5,noisy-local,reviewer reproduced; pookie must confirm; screen pending (part3)
+E5-a-passedpawns,e5-a,2026-12-31,static_mae_dev,pending,static-v1,-,review SAFE TO SCREEN; pookie screen pending
+E5-b-drawish,e5-b,2026-12-31,static_mae_dev,pending,static-v1,-,review SCREEN WITH FIXES (fixes applied: OCB imminent-promotion); pookie screen pending
+E5-c-mopup,e5-c,2026-12-31,static_mae_dev,pending,static-v1,-,review SCREEN WITH FIXES (fixes applied: dead-draw gate); pookie screen pending
+E2-c-revival,e2-c-revival,2026-12-31,static_mae_dev,pending,static-v1,-,re-based clean zero pins changed; pookie screen pending
