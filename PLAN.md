@@ -19,7 +19,8 @@ the engine. The engine binary speaks UCI for local testing and lichess.
 - [x] Quiescence search (captures + promotions, in-check evasions)
 - [x] Iterative deepening + time management (time limit; `movetime` mapping in Phase 3)
 - [x] Validation: mate-in-N tests, tactical positions (all oracle-verified)
-- [ ] Optional: transposition table (Zobrist), killer moves, null-move pruning
+- [x] Optional: transposition table (Zobrist), killer moves, null-move pruning
+      (done in Phase 4.5 below)
       → pulled forward into Phase 4.5
 
 ## Phase 3 — UCI protocol
@@ -127,14 +128,29 @@ Measurement loops:
       Note: MAE has an irreducible floor — labels come from depth-30+
       search (tactics), our output is static; the metric is a
       directional proxy, not an absolute target.
-- [ ] Fast loop iteration 1..N: pick worst-error category from the
+- [x] Fast loop iteration 1..N: pick worst-error category from the
       backlog, edit eval.rs (e.g. tapered PSTs, king safety terms,
       bishop pair, passed pawns), re-measure held-out MAE, keep or
       revert per ship rule. Log each experiment (change, MAE before/
       after) in this section.
-- [ ] Slow loop: baseline winrate vs Stockfish skill levels (e.g.
-      0/5/10/15/20) at fixed movetime via tools/match.py; re-run
-      periodically and after each accepted fast-loop change.
+      → RUNNING as batch experiments E1/E2/E3; all results in
+      EXPERIMENTS.md + experiments.jsonl. Merged so far: H1 tapered
+      king PST (bb4e21b), E2-a bishop pair +40 (32e4ae1). Rejected:
+      H2 passed pawns, E2-b pawn shield, E2-c doubled/isolated,
+      E2-d rook open file. E3 = search-algorithm batch (LMR,
+      aspiration windows, correction histories) — pre-registered in
+      BASELINE_E3.md.
+- [x] Slow loop: baseline winrate vs Stockfish at fixed movetime via
+      tools/match.py; re-run periodically and after each accepted
+      fast-loop change.
+      → Protocol: SF19 limited via UCI_Elo (--opponent-elo, NOT Skill
+      Level), book-exit paired starts + Syzygy TB adjudication.
+      Standard gate TC raised 100ms → 200ms on 2026-12-31 (gains
+      were invisible at 100ms). Rating/time-scaling baseline run
+      2026-12-31 on pookie: ~/hl-logs/baseline_2026-12-31.log.
+- [ ] E3 search-algorithm batch (pre-registered in BASELINE_E3.md):
+      LMR, aspiration windows, correction histories — 3 parallel
+      subagents, 200ms gates, H1-style acceptance rule.
 - [ ] Deferred (discussed, not now): --bench forward-pass
       microbenchmark gate; harness upgrades (--jobs parallel games,
       two-binary mode, fixed-depth games, ELO with confidence
