@@ -290,11 +290,42 @@ impl Searcher<'_> {
         // promotions, quiets)
         prioritize(&mut moves, &[tt_best]);
 
+        // PVS (principal variation search): likely-best moves get the
+        // full window — the first move (the TT move when present,
+        // prioritized to the front) and, per the measured gene
+        // variant, killer moves; every other move is first probed
+        // with a null (scout) window around alpha, which is far
+        // cheaper when the move ordering puts the best move first.
+        // A scout that fails high strictly inside the window
+        // (alpha < score < beta) is re-searched with the full window
+        // to get an exact score; a scout score >= beta is already a
+        // cutoff (at a null-window node any fail-high is one), so it
+        // is used directly. A stopped scout returns a meaningless
+        // score: it is never re-searched or trusted — the stopped
+        // check after the call returns before the score can raise
+        // alpha, update killers, or reach the TT. Scout searches can
+        // only store Lower (fail high) or Upper (fail low) bounds,
+        // never Exact: in a null-window node any alpha raise is
+        // already a beta cutoff.
         let mut best_move = None;
+        let mut first_move = true;
         for m in moves {
+            let full_window = first_move
+                || self.killers[ply_index].iter().flatten().any(|k| *k == m);
+            first_move = false;
             let child = board.make_move(&m);
             self.path.push(child.key());
-            let score = -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true);
+            let score = if full_window {
+                -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true)
+            } else {
+                let scout = -self.negamax(&child, depth - 1, ply + 1, -alpha - 1, -alpha, true);
+                if !self.stopped && scout > alpha && scout < beta {
+                    // Scout fail-high: re-search with the full window
+                    -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true)
+                } else {
+                    scout
+                }
+            };
             self.path.pop();
             if self.stopped {
                 return 0;
