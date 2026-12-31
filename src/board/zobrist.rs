@@ -4,7 +4,7 @@
 // fixed seed ("MORUESEC" in ASCII), so keys are deterministic across
 // runs and platforms, with no external entropy and zero dependencies.
 
-use super::piece::{Color, Piece};
+use super::piece::{Color, Kind, Piece};
 use super::{Board, CastlingRights};
 
 // splitmix64: a tiny, well-distributed 64-bit PRNG
@@ -104,5 +104,20 @@ pub(crate) fn compute_key(board: &Board) -> u64 {
     key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
     key ^= ep_key(board.en_passant);
     key ^= side_key(board.turn);
+    key
+}
+
+// Compute the pawn-structure key from scratch: the XOR of the piece
+// keys of every pawn on the board, both colors. Castling rights, en
+// passant and the side to move are deliberately excluded, so positions
+// that differ only in those share a pawn key. Used by from_fen, and by
+// tests as the oracle for the incremental updates in make_move.
+pub(crate) fn compute_pawn_key(board: &Board) -> u64 {
+    let mut key = 0u64;
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece.filter(|p| p.kind == Kind::Pawn) {
+            key ^= piece_key(p, square as i32);
+        }
+    }
     key
 }

@@ -19,7 +19,7 @@ use crate::board::{
     square_from_algebraic, square_to_algebraic, Board, Color, Kind, Move, STARTPOS_FEN,
 };
 use crate::eval::Evaluate;
-use crate::search::{search_with_tt, SearchResult, MATE_SCORE};
+use crate::search::{search_with_state, CorrectionHistory, SearchResult, MATE_SCORE};
 use crate::tt::TranspositionTable;
 
 // Depth cap for time-limited, clock-allocated and infinite searches:
@@ -69,11 +69,13 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
     thread::spawn(move || read_stdin(cmd_tx));
 
     let (result_tx, result_rx) = channel::<SearchResult>();
-    // The transposition table persists across `go` commands (a warm
-    // table is worth roughly a ply per move) and is cleared on
-    // `ucinewgame`. The single-worker invariant means the mutex is
-    // uncontended in practice.
+    // The transposition table and the correction history persist across
+    // `go` commands (a warm table is worth roughly a ply per move; a
+    // warm history has already learned this game's eval errors) and are
+    // cleared on `ucinewgame`. The single-worker invariant means the
+    // mutexes are uncontended in practice.
     let tt = Arc::new(Mutex::new(TranspositionTable::new()));
+    let corrhist = Arc::new(Mutex::new(CorrectionHistory::new()));
     let mut worker: Option<Worker> = None;
 
     loop {
@@ -92,6 +94,7 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
                 Some("ucinewgame") => {
                     stop_worker(&mut worker, &result_rx);
                     tt.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    corrhist.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 }
                 Some("position") => {
                     // A new position supersedes any running search:
@@ -113,7 +116,14 @@ pub fn run(eval: Arc<dyn Evaluate + Send + Sync>) {
                         }
                     };
                     stop_worker(&mut worker, &result_rx);
-                    worker = Some(spawn_search(&board, &eval, params, &result_tx, Arc::clone(&tt)));
+                    worker = Some(spawn_search(
+                        &board,
+                        &eval,
+                        params,
+                        &result_tx,
+                        Arc::clone(&tt),
+                        Arc::clone(&corrhist),
+                    ));
                 }
                 Some("stop") => {
                     if let Some(w) = &worker {
@@ -186,6 +196,7 @@ fn spawn_search(
     params: GoParams,
     result_tx: &Sender<SearchResult>,
     tt: Arc<Mutex<TranspositionTable>>,
+    corrhist: Arc<Mutex<CorrectionHistory>>,
 ) -> Worker {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
@@ -194,16 +205,18 @@ fn spawn_search(
     let eval = Arc::clone(eval);
     let handle = thread::spawn(move || {
         // Held for the whole search: the single-worker invariant means
-        // no one else needs the table meanwhile. A poisoned lock (worker
-        // panic) is recovered by taking the inner table.
+        // no one else needs the tables meanwhile. A poisoned lock (worker
+        // panic) is recovered by taking the inner value.
         let mut table = tt.lock().unwrap_or_else(|e| e.into_inner());
-        let result = search_with_tt(
+        let mut history = corrhist.lock().unwrap_or_else(|e| e.into_inner());
+        let result = search_with_state(
             &board,
             &*eval,
             params.max_depth,
             params.time_limit,
             Some(flag.as_ref()),
             &mut table,
+            &mut history,
         );
         let _ = tx.send(result);
     });

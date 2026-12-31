@@ -1606,7 +1606,11 @@ mod tests {
         assert_eq!(result.depth, 3, "all depths must complete without a time limit");
         assert!(result.best_move.is_some(), "a legal move must be found");
         assert!(result.nodes > 0, "nodes must be counted");
-        assert_eq!(result.score, 50, "startpos depth 3: the Nc3 piece-square gain");
+        // E3-c note: the correction history learns inside the search, so
+        // this fingerprint moved from 50 (pre-E3-c main) to 51. With the
+        // correction weight cap at 0 the search is byte-identical to
+        // main (verified at depths 3-5 on startpos and kiwipete).
+        assert_eq!(result.score, 51, "startpos depth 3: the Nc3 piece-square gain, plus corrhist");
     }
 
     #[test]
@@ -2758,6 +2762,289 @@ mod tests {
                 "The horizontally mirrored position should generate the same legal moves: {fen}"
             );
         }
+    }
+
+    // ---- E3-c: correction histories ----
+
+    #[test]
+    fn test_pawn_key_incremental() {
+        // The incremental pawn-key updates in make_move must match a
+        // from-scratch computation after every move, across the special
+        // cases: plain and double pawn moves, en passant, promotions
+        // (with and without a capture), pawn and non-pawn captures, and
+        // castling (which must not touch the pawn key).
+        type Step = (i32, i32, Option<Kind>);
+        type Case = (&'static str, &'static [Step]);
+        let cases: &[Case] = &[
+            // Double pawn push, then a black knight move
+            (STARTPOS_FEN, &[(12, 28, None), (62, 45, None)]),
+            // En passant capture: both pawns leave the structure
+            ("8/8/8/3pP3/8/8/8/K6k w - d6 0 1", &[(36, 43, None)]),
+            // Promotion with a capture: the pawn leaves, no pawn arrives
+            (
+                "1r6/2P5/8/8/8/8/8/k6K w - - 0 1",
+                &[(50, 57, Some(Kind::Queen))],
+            ),
+            // Plain promotion
+            (
+                "8/2P5/8/8/8/8/8/k6K w - - 0 1",
+                &[(50, 58, Some(Kind::Queen))],
+            ),
+            // A pawn captures a non-pawn: only the pawn moves in the key
+            ("8/8/8/3n4/4P3/8/8/K6k w - - 0 1", &[(28, 35, None)]),
+            // A non-pawn captures a pawn
+            ("8/8/3p4/8/4N3/8/8/K6k w - - 0 1", &[(28, 43, None)]),
+            // Castling moves no pawns
+            ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", &[(4, 6, None)]),
+        ];
+        for (fen, moves) in cases {
+            let mut board = Board::from_fen(fen).unwrap();
+            assert_eq!(
+                board.pawn_key(),
+                zobrist::compute_pawn_key(&board),
+                "initial pawn key: {fen}"
+            );
+            for &(start, target, promo) in *moves {
+                let m = find_move(&board, start, target, promo);
+                board = board.make_move(&m);
+                assert_eq!(
+                    board.pawn_key(),
+                    zobrist::compute_pawn_key(&board),
+                    "pawn key after {start}->{target} from {fen}"
+                );
+            }
+            // A null move moves no pieces: the pawn key is untouched
+            let null = board.make_null_move();
+            assert_eq!(null.pawn_key(), board.pawn_key(), "null move keeps the pawn key: {fen}");
+            assert_eq!(
+                null.pawn_key(),
+                zobrist::compute_pawn_key(&null),
+                "pawn key after null move from {fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_pawn_key_random_playouts() {
+        // 400 plies of deterministic random play (LCG, no external
+        // dependencies), asserting the incremental pawn key matches the
+        // from-scratch computation at every step, like the full key
+        let mut state = 0x1234_5678u64;
+        let mut board = Board::from_fen(STARTPOS_FEN).unwrap();
+        for ply in 0..400 {
+            assert_eq!(
+                board.pawn_key(),
+                zobrist::compute_pawn_key(&board),
+                "pawn key mismatch at ply {ply}"
+            );
+            let moves = board.generate_legal_moves();
+            if moves.is_empty() {
+                board = Board::from_fen(STARTPOS_FEN).unwrap();
+                continue;
+            }
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            board = board.make_move(&moves[(state >> 33) as usize % moves.len()]);
+        }
+    }
+
+    #[test]
+    fn test_corrhist_update_lookup_and_caps() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let mut history = CorrectionHistory::new();
+
+        // A fresh table corrects nothing
+        assert_eq!(history.correction(&board), 0);
+
+        // One update moves the stored error a 1/COEF fraction of the
+        // way; the lookup averages the two tables, so the correction is
+        // ENTR_CAP/COEF centipawns (exact for these gene values)
+        history.update(&board, CORRHIST_ENTRY_CAP_CP);
+        assert_eq!(
+            history.correction(&board),
+            CORRHIST_ENTRY_CAP_CP / CORRHIST_UPDATE_COEF
+        );
+
+        // Repeated updates converge toward the observed error until the
+        // total correction saturates at the weight cap
+        for _ in 0..200 {
+            history.update(&board, CORRHIST_ENTRY_CAP_CP);
+        }
+        assert_eq!(history.correction(&board), CORRHIST_WEIGHT_CAP);
+
+        // Negative errors saturate at the negative cap
+        for _ in 0..400 {
+            history.update(&board, -CORRHIST_ENTRY_CAP_CP);
+        }
+        assert_eq!(history.correction(&board), -CORRHIST_WEIGHT_CAP);
+
+        // Errors beyond the entry cap are clamped before storing, so a
+        // huge error behaves exactly like the cap
+        let mut clamped = CorrectionHistory::new();
+        clamped.update(&board, 100_000);
+        let mut at_cap = CorrectionHistory::new();
+        at_cap.update(&board, CORRHIST_ENTRY_CAP_CP);
+        assert_eq!(clamped.correction(&board), at_cap.correction(&board));
+
+        // clear() restores the empty state
+        history.clear();
+        assert_eq!(history.correction(&board), 0);
+    }
+
+    #[test]
+    fn test_corrhist_buckets_by_halfmove_clock() {
+        // Same pieces, different halfmove clocks: neither the full key
+        // nor the pawn key contains the clock, so only the bucket
+        // separates the entries
+        let fen = |clock: u32| {
+            Board::from_fen(&format!(
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - {clock} 1"
+            ))
+            .unwrap()
+        };
+        let width = FIFTY_MOVE_LIMIT / CORRHIST_BUCKETS;
+        let early = fen(0);
+        let next_bucket = fen(width);
+        let late = fen(FIFTY_MOVE_LIMIT / 2);
+        assert_eq!(early.key(), late.key());
+        assert_eq!(early.pawn_key(), late.pawn_key());
+
+        let mut history = CorrectionHistory::new();
+        for _ in 0..200 {
+            history.update(&early, CORRHIST_ENTRY_CAP_CP);
+        }
+        assert_eq!(history.correction(&early), CORRHIST_WEIGHT_CAP);
+        // The other buckets were never updated
+        assert_eq!(history.correction(&next_bucket), 0);
+        assert_eq!(history.correction(&late), 0);
+    }
+
+    #[test]
+    fn test_corrhist_skips_mate_scores() {
+        // Mate scores carry no eval-error information
+        assert!(is_mate_score(MATE_SCORE));
+        assert!(is_mate_score(-MATE_SCORE));
+        assert!(is_mate_score(MATE_SCORE - 1));
+        assert!(!is_mate_score(MATE_SCORE / 2));
+        assert!(!is_mate_score(-MATE_SCORE / 2));
+        assert!(!is_mate_score(0));
+        assert!(!is_mate_score(500));
+    }
+
+    #[test]
+    fn test_search_corrhist_shifts_score_by_weight_cap() {
+        // Depth 1 from the startpos (either side to move): every child
+        // is quiet — no captures, no checks — so each child's quiescence
+        // score is exactly its stand-pat eval, and no negamax cutoff
+        // happens to update the tables mid-search. Saturating the
+        // correction history on every child with a White-perspective
+        // error must therefore shift the root score by exactly the
+        // weight cap (up for a White root, down for a Black root), with
+        // identical move choice and node count: the whole search shifts
+        // uniformly, so no comparison outcome changes.
+        for (fen, sign) in [
+            (STARTPOS_FEN, 1),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1),
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+
+            let mut tt_fresh = tt::TranspositionTable::new();
+            let mut fresh_history = CorrectionHistory::new();
+            let fresh = search_with_state(
+                &board,
+                &BasicEval,
+                1,
+                None,
+                None,
+                &mut tt_fresh,
+                &mut fresh_history,
+            );
+
+            let mut tt_trained = tt::TranspositionTable::new();
+            let mut trained_history = CorrectionHistory::new();
+            for m in board.generate_legal_moves() {
+                let child = board.make_move(&m);
+                for _ in 0..200 {
+                    trained_history.update(&child, CORRHIST_ENTRY_CAP_CP);
+                }
+            }
+            let trained = search_with_state(
+                &board,
+                &BasicEval,
+                1,
+                None,
+                None,
+                &mut tt_trained,
+                &mut trained_history,
+            );
+
+            assert_eq!(
+                trained.score,
+                fresh.score + sign * CORRHIST_WEIGHT_CAP,
+                "root score shifts by the cap: {fen}"
+            );
+            assert_eq!(trained.best_move, fresh.best_move, "same best move: {fen}");
+            assert_eq!(trained.nodes, fresh.nodes, "same node count: {fen}");
+        }
+    }
+
+    #[test]
+    fn test_record_correction_sign_cap_and_mate_skip() {
+        // Directed pin of the production update path (review MAJOR-1):
+        // record_correction must store the eval error from White's
+        // perspective with the correct sign for BOTH color arms, honor
+        // the entry cap, and skip mate scores. Concrete numbers: the
+        // startpos static eval is 0 for either side to move, and one
+        // update with error E stores E/COEF = E/16 centipawns of
+        // correction (one EMA step of 1/16, two tables averaged).
+        let white = Board::from_fen(STARTPOS_FEN).unwrap();
+        let black =
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&white), 0, "startpos eval premise");
+        assert_eq!(BasicEval.evaluate(&black), 0, "startpos eval premise");
+
+        // White to move, fail-high score +80 (good for White):
+        // error = 80 - 0 = +80  =>  correction +80/16 = +5 (POSITIVE)
+        let mut h = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut h, &white, 80);
+        assert_eq!(h.correction(&white), 5, "white arm stores +80/16");
+
+        // Black to move, fail-high score +80 (good for Black):
+        // error = -80 - 0 = -80  =>  correction -5 (MIRRORED sign)
+        let mut h = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut h, &black, 80);
+        assert_eq!(h.correction(&black), -5, "black arm stores -80/16");
+
+        // Black to move with a score bad for Black (-80):
+        // error = +80 - 0 = +80  =>  +5, mirroring the White arm
+        let mut h = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut h, &black, -80);
+        assert_eq!(h.correction(&black), 5, "black arm mirrors on negative score");
+
+        // Entry cap through the production path: a huge non-mate
+        // fail-high stores exactly what the capped error stores
+        // (128/16 = 8), no more
+        let mut huge = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut huge, &white, 100_000);
+        let mut capped = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut capped, &white, CORRHIST_ENTRY_CAP_CP);
+        assert_eq!(huge.correction(&white), 8, "huge error clamps to entry cap");
+        assert_eq!(huge.correction(&white), capped.correction(&white));
+
+        // Weight cap through the production path: repeated updates
+        // saturate the total correction at the cap
+        for _ in 0..200 {
+            record_correction(&BasicEval, &mut capped, &white, CORRHIST_ENTRY_CAP_CP);
+        }
+        assert_eq!(capped.correction(&white), CORRHIST_WEIGHT_CAP);
+
+        // Mate scores are skipped: nothing is stored for either arm
+        let mut h = CorrectionHistory::new();
+        record_correction(&BasicEval, &mut h, &white, MATE_SCORE - 10);
+        record_correction(&BasicEval, &mut h, &black, -MATE_SCORE + 10);
+        assert_eq!(h.correction(&white), 0, "mate score stores nothing");
+        assert_eq!(h.correction(&black), 0, "mate score stores nothing");
     }
 }
 

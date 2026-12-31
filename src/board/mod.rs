@@ -5,7 +5,7 @@ pub(crate) mod zobrist;
 pub use moves::Move;
 pub use piece::{Color, Kind, Piece};
 use piece::generate_piece_moves;
-use zobrist::{castling_key, compute_key, ep_key, piece_key, SIDE_KEY};
+use zobrist::{castling_key, compute_key, compute_pawn_key, ep_key, piece_key, SIDE_KEY};
 
 // The standard starting position, shared by the UCI layer and the demo
 pub(crate) const STARTPOS_FEN: &str =
@@ -34,6 +34,13 @@ pub struct Board {
 
     // Zobrist position key, maintained incrementally by make_move
     key: u64,
+
+    // Zobrist key of the pawn structure alone (both colors), maintained
+    // incrementally by make_move like `key`. Castling rights, en
+    // passant and the side to move are excluded, so positions that
+    // differ only in those share a pawn key. The search's correction
+    // history indexes one of its tables by it.
+    pawn_key: u64,
 }
 
 impl Board {
@@ -139,8 +146,10 @@ impl Board {
             halfmove_clock,
             fullmove_number,
             key: 0,
+            pawn_key: 0,
         };
         board.key = compute_key(&board);
+        board.pawn_key = compute_pawn_key(&board);
         Ok(board)
     }
 
@@ -391,10 +400,18 @@ impl Board {
         // Key updates: XOR out the old state here, XOR in the new state
         // as the board is mutated below (XOR is order-independent)
         board.key ^= piece_key(piece, start);
+        // The pawn key tracks pawns only: a pawn leaving its square
+        // XORs out here, whether it is captured later or promotes
+        if piece.kind == Kind::Pawn {
+            board.pawn_key ^= piece_key(piece, start);
+        }
         board.key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
         board.key ^= ep_key(board.en_passant);
         if let Some(captured) = captured_piece {
             board.key ^= piece_key(captured, target);
+            if captured.kind == Kind::Pawn {
+                board.pawn_key ^= piece_key(captured, target);
+            }
         }
 
         let is_pawn = piece.kind == Kind::Pawn;
@@ -411,12 +428,19 @@ impl Board {
         board.pieces[target as usize] = Some(placed);
         board.pieces[start as usize] = None;
         board.key ^= piece_key(placed, target);
+        // Only a plain pawn move XORs a pawn back in; a promotion
+        // places a non-pawn, so the pawn structure loses that pawn
+        if placed.kind == Kind::Pawn {
+            board.pawn_key ^= piece_key(placed, target);
+        }
 
         if en_passant_capture {
             // Remove the captured pawn, which is behind the target square
             let captured_square = target - piece.color.forward_offset();
+            let captured_pawn = Piece::new(piece.color.opposite(), Kind::Pawn);
             board.pieces[captured_square as usize] = None;
-            board.key ^= piece_key(Piece::new(piece.color.opposite(), Kind::Pawn), captured_square);
+            board.key ^= piece_key(captured_pawn, captured_square);
+            board.pawn_key ^= piece_key(captured_pawn, captured_square);
         }
 
         if castling {
@@ -502,6 +526,11 @@ impl Board {
     // The Zobrist key of the position
     pub(crate) fn key(&self) -> u64 {
         self.key
+    }
+
+    // The Zobrist key of the pawn structure alone
+    pub(crate) fn pawn_key(&self) -> u64 {
+        self.pawn_key
     }
 
     // Halfmoves since the last pawn move or capture (50-move rule)

@@ -6,6 +6,10 @@
 // Phase 4.5 additions: transposition table (probe/store with mate-score
 // normalization), killer moves, null-move pruning, and draw knowledge
 // (search-path repetition + 50-move rule).
+//
+// E3-c addition: correction histories — learned static-eval errors
+// keyed by position features, fed back into the static evals the
+// search performs (see the CorrectionHistory docs below).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -49,6 +53,126 @@ const NULL_PATH_MARKER: u64 = 0x4E55_4C4C_4D4F_5645; // "NULLMOVE"
 // The 50-move rule: 100 halfmoves without a pawn move or capture.
 pub(crate) const FIFTY_MOVE_LIMIT: u32 = 100;
 
+// ---------------------------------------------------------------------------
+// E3-c: correction histories ("corrhist")
+//
+// The static eval is systematically wrong in ways the search can
+// observe: when a node fails high, the search score bounds how much
+// better the position really is than the static eval claims.
+// Correction history remembers that error per position feature and
+// feeds a fraction of it back into later static evals inside the
+// search. Two tables, both bucketed by the halfmove clock (the error
+// distribution shifts as the 50-move rule approaches and positions
+// grow more drawish than the eval thinks):
+//   - one keyed by the pawn structure key,
+//   - one keyed by the remaining key material (the full key XOR the
+//     pawn key: non-pawn pieces, castling, en passant, side to move).
+// Errors are stored from White's perspective so the keys can stay
+// side-agnostic; the search converts at the call sites. Only beta
+// cutoffs of the main negamax loop update the tables (gene: cutoff
+// nodes only), at remaining depth >= CORRHIST_MIN_DEPTH, with the
+// fail-high score as a lower bound on the true score; null-move and
+// TT-probe cutoffs carry no new full-width evidence and do not update.
+// ---------------------------------------------------------------------------
+
+// Entries per table per bucket; the index is the key masked to this
+// many bits (equivalent to key % size for this power of two), the same
+// scheme as the transposition table.
+pub(crate) const CORRHIST_SIZE: usize = 1 << 14;
+
+// Halfmove-clock buckets per table. The bucket width is
+// FIFTY_MOVE_LIMIT / CORRHIST_BUCKETS halfmoves; clocks past the last
+// bucket's start clamp into it. Gene: 4 or 8.
+pub(crate) const CORRHIST_BUCKETS: u32 = 8;
+
+// Fixed-point scale of the stored entries: sub-centipawn units per
+// centipawn. A plain integer EMA stalls when the remaining difference
+// is smaller than the update coefficient (the division truncates to
+// zero); the fractional bits let small errors accumulate instead.
+pub(crate) const CORRHIST_SCALE: i32 = 16;
+
+// Gravity-style update coefficient: each update moves the stored error
+// a 1/CORRHIST_UPDATE_COEF fraction toward the newly observed error,
+// so old observations decay exponentially. Gene: 8 or 16.
+pub(crate) const CORRHIST_UPDATE_COEF: i32 = 16;
+
+// Cap on a single stored error, in centipawns, per table.
+pub(crate) const CORRHIST_ENTRY_CAP_CP: i32 = 128;
+
+// Cap on the total correction added to a static eval, in centipawns.
+// Gene: 32 or 64.
+pub(crate) const CORRHIST_WEIGHT_CAP: i32 = 32;
+
+// Minimum remaining depth of a cutoff node before its fail-high score
+// is recorded. Depth-1 cutoffs barely look past the static eval plus
+// quiescence, so their observed "errors" are mostly quiescence noise
+// rather than positional eval error. Gene: 1 (all cutoffs) or 2.
+pub(crate) const CORRHIST_MIN_DEPTH: u32 = 2;
+
+// Correction-history tables: learned static-eval errors keyed by
+// position features and bucketed by the halfmove clock. Like the
+// transposition table, they persist across `go` commands and are
+// cleared on `ucinewgame`.
+pub(crate) struct CorrectionHistory {
+    pawn: Vec<i32>,
+    non_pawn: Vec<i32>,
+}
+
+impl CorrectionHistory {
+    pub(crate) fn new() -> Self {
+        CorrectionHistory {
+            pawn: vec![0; CORRHIST_BUCKETS as usize * CORRHIST_SIZE],
+            non_pawn: vec![0; CORRHIST_BUCKETS as usize * CORRHIST_SIZE],
+        }
+    }
+
+    // Empty both tables (used on `ucinewgame`)
+    pub(crate) fn clear(&mut self) {
+        self.pawn.fill(0);
+        self.non_pawn.fill(0);
+    }
+
+    // The bucket of a halfmove clock; clocks at or past the 50-move
+    // limit clamp into the last bucket
+    fn bucket(halfmove_clock: u32) -> usize {
+        let width = FIFTY_MOVE_LIMIT / CORRHIST_BUCKETS;
+        (halfmove_clock / width).min(CORRHIST_BUCKETS - 1) as usize
+    }
+
+    fn index(key: u64, bucket: usize) -> usize {
+        bucket * CORRHIST_SIZE + ((key as usize) & (CORRHIST_SIZE - 1))
+    }
+
+    // The total correction for a position, in centipawns from White's
+    // perspective: the mean of the two tables' stored errors, capped.
+    pub(crate) fn correction(&self, board: &Board) -> i32 {
+        let bucket = Self::bucket(board.halfmove_clock());
+        let pawn = self.pawn[Self::index(board.pawn_key(), bucket)];
+        let non_pawn_key = board.key() ^ board.pawn_key();
+        let non_pawn = self.non_pawn[Self::index(non_pawn_key, bucket)];
+        ((pawn + non_pawn) / (2 * CORRHIST_SCALE)).clamp(-CORRHIST_WEIGHT_CAP, CORRHIST_WEIGHT_CAP)
+    }
+
+    // Record an observed eval error (search score minus static eval,
+    // White's perspective) into both tables
+    pub(crate) fn update(&mut self, board: &Board, error: i32) {
+        let bucket = Self::bucket(board.halfmove_clock());
+        let error = error.clamp(-CORRHIST_ENTRY_CAP_CP, CORRHIST_ENTRY_CAP_CP) * CORRHIST_SCALE;
+        Self::update_table(&mut self.pawn, board.pawn_key(), bucket, error);
+        let non_pawn_key = board.key() ^ board.pawn_key();
+        Self::update_table(&mut self.non_pawn, non_pawn_key, bucket, error);
+    }
+
+    // Gravity-style EMA toward the observed error in fixed point,
+    // capped. `error` arrives scaled and clamped by the caller.
+    fn update_table(table: &mut [i32], key: u64, bucket: usize, error: i32) {
+        let entry = &mut table[Self::index(key, bucket)];
+        *entry += (error - *entry) / CORRHIST_UPDATE_COEF;
+        let cap = CORRHIST_ENTRY_CAP_CP * CORRHIST_SCALE;
+        *entry = (*entry).clamp(-cap, cap);
+    }
+}
+
 // The result of a search: the best move from the last fully completed
 // depth, its score, and statistics.
 #[derive(Debug)]
@@ -77,21 +201,24 @@ pub fn search(
     stop: Option<&AtomicBool>,
 ) -> SearchResult {
     let mut tt = TranspositionTable::new();
-    search_with_tt(board, eval, max_depth, time_limit, stop, &mut tt)
+    let mut corrhist = CorrectionHistory::new();
+    search_with_state(board, eval, max_depth, time_limit, stop, &mut tt, &mut corrhist)
 }
 
-// Same as search, but with a caller-owned transposition table that
-// persists across calls (across `go` commands in the UCI loop). The
-// caller clears it on `ucinewgame`. A warm table is worth roughly a
-// ply per move: the previous search already covered the opponent's
-// likely replies.
-pub fn search_with_tt(
+// Same as search, but with a caller-owned transposition table and
+// correction history that persist across calls (across `go` commands
+// in the UCI loop). The caller clears both on `ucinewgame`. A warm
+// table is worth roughly a ply per move: the previous search already
+// covered the opponent's likely replies. A warm correction history
+// has already learned this game's eval errors.
+pub fn search_with_state(
     board: &Board,
     eval: &dyn Evaluate,
     max_depth: u32,
     time_limit: Option<Duration>,
     stop: Option<&AtomicBool>,
     tt: &mut TranspositionTable,
+    corrhist: &mut CorrectionHistory,
 ) -> SearchResult {
     let mut searcher = Searcher {
         eval,
@@ -100,6 +227,7 @@ pub fn search_with_tt(
         nodes: 0,
         stopped: false,
         tt,
+        corrhist,
         killers: [[None; 2]; MAX_PLY as usize],
         // Keys from the root to the current node, the current node last
         path: vec![board.key()],
@@ -162,6 +290,7 @@ struct Searcher<'a> {
     nodes: u64,
     stopped: bool,
     tt: &'a mut TranspositionTable,
+    corrhist: &'a mut CorrectionHistory,
     // Two killer moves per ply: quiet moves that caused a beta cutoff
     killers: [[Option<Move>; 2]; MAX_PLY as usize],
     // Keys from the root to the current node, the current node last
@@ -305,6 +434,11 @@ impl Searcher<'_> {
                     self.killers[ply_index][1] = self.killers[ply_index][0];
                     self.killers[ply_index][0] = Some(m);
                 }
+                // Learn from the cutoff: the fail-high score lower-
+                // bounds how much this position beats its static eval
+                if depth >= CORRHIST_MIN_DEPTH {
+                    record_correction(self.eval, self.corrhist, board, score);
+                }
                 self.tt
                     .store(board.key(), depth, beta, Flag::Lower, Some(m), ply);
                 return beta;
@@ -357,9 +491,9 @@ impl Searcher<'_> {
                 if board.generate_legal_moves().is_empty() {
                     return 0; // stalemate
                 }
-                return evaluate_side_to_move(board, self.eval);
+                return self.evaluate_corrected(board);
             }
-            let stand_pat = evaluate_side_to_move(board, self.eval);
+            let stand_pat = self.evaluate_corrected(board);
             if stand_pat >= beta {
                 if beta <= 0 {
                     return beta; // sound early cutoff (bound valid at stalemate)
@@ -391,7 +525,7 @@ impl Searcher<'_> {
             if ply >= MAX_PLY {
                 // Safety cap below the terminal check, so a mate is never
                 // mis-scored as a static eval
-                return evaluate_side_to_move(board, self.eval);
+                return self.evaluate_corrected(board);
             }
         }
 
@@ -412,6 +546,19 @@ impl Searcher<'_> {
             }
         }
         alpha
+    }
+
+    // The static eval as the search sees it: the raw evaluation plus
+    // the correction history's learned error for similar positions.
+    // The correction is computed in White's perspective (where the
+    // tables store errors), added there, and the result is converted
+    // to the side to move once, like the raw eval.
+    fn evaluate_corrected(&self, board: &Board) -> i32 {
+        let corrected = self.eval.evaluate(board) + self.corrhist.correction(board);
+        match board.turn() {
+            Color::White => corrected,
+            Color::Black => -corrected,
+        }
     }
 
     // Record a node visit and check the clock and stop flag
@@ -444,14 +591,34 @@ fn mated_score(ply: u32) -> i32 {
     -MATE_SCORE + ply as i32
 }
 
-// The evaluation is from White's perspective; the search works from
-// the side-to-move perspective, so negate when Black is to move.
-fn evaluate_side_to_move(board: &Board, eval: &dyn Evaluate) -> i32 {
-    let score = eval.evaluate(board);
-    match board.turn() {
-        Color::White => score,
-        Color::Black => -score,
+// Mate scores sit outside the evaluation range and carry no
+// information about the static eval's error.
+pub(crate) fn is_mate_score(score: i32) -> bool {
+    !(-MATE_SCORE / 2..=MATE_SCORE / 2).contains(&score)
+}
+
+// Record the eval error at a beta-cutoff node: how much better the
+// search found this position than the static eval claims. `score`
+// is the fail-high score from the side to move; the tables store
+// White's perspective so their keys can ignore the side to move.
+// Mate scores carry no eval information and are skipped. A free
+// function (not a Searcher method) so tests can pin the perspective
+// conversion directly for both color arms.
+pub(crate) fn record_correction(
+    eval: &dyn Evaluate,
+    corrhist: &mut CorrectionHistory,
+    board: &Board,
+    score: i32,
+) {
+    if is_mate_score(score) {
+        return;
     }
+    let static_score = eval.evaluate(board);
+    let error = match board.turn() {
+        Color::White => score - static_score,
+        Color::Black => -score - static_score,
+    };
+    corrhist.update(board, error);
 }
 
 // Is the side to move's king attacked?
