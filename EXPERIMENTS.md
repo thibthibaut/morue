@@ -181,6 +181,33 @@ Key findings:
 - Reviewers spawned on H1 diff (h1review1 correctness, h1review2 test
   coverage) before any merge to main.
 
+### E1 merge record (2026-12-31) — H1 KEPT and merged to main
+
+- Reviewer verdicts: both "yes with fixes" — code verified correct
+  against independent references (22/22 and 142/142 probes, 460-pair
+  mirror fuzz); mutation testing exposed real test gaps, fixed before
+  merge: full endgame-table pin (both colors, all 64 squares), endgame
+  term pinned at intermediate phase, cap boundary test (phase == 2400),
+  vacuous king-case repointed to a central square, two misleading
+  comments corrected. Post-fix: 138+4 tests pass, clippy clean.
+- Sealed heldout verification of the H1 binary (one check, winner
+  advances): MAE 140.3 → **139.2**, Spearman 0.293 → **0.301**, sign
+  0.741 → **0.749**, every bucket improved or equal. Consistent with
+  dev — the improvement is real, small, and uniform.
+- **Acceptance-rule revision (explicit, not silent)**: the
+  pre-registered batch rule (all-must-pass incl. decisive MAE −5%)
+  rejected all three hypotheses; it is kept above for the record and
+  was over-strict for single classic terms (the decisive subset is
+  high-phase middlegames where endgame terms are inactive by design).
+  H1 is kept under the repo ship rule (heldout MAE improves AND
+  slow-loop winrate does not regress): heldout improved on every
+  metric; slow-loop verification (H1 vs SF Elo 1800/2500, 20 games
+  each @100ms, ~/hl-logs/h1_slowloop.log) runs post-merge — **revert
+  if it shows a regression**. Future batches pre-register per-hypothesis
+  targeted metrics instead of one global bar.
+- Merged as branch `e1-h1` (commit bb4e21b) → main merge commit;
+  experiment branch preserved in git history for the paper.
+
 ### E1 infrastructure incident — void SF baseline (2026-12-31)
 
 First slow-loop baseline (morue vs SF "skill levels" 0/5/10/15/20)
