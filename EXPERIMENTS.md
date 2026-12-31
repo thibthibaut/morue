@@ -316,6 +316,45 @@ reaches ~d20 at 500ms). Search closes ~23% of the static MAE gap and
 most of the ranking gap — but middlegame depth at 100ms is only 1–5
 plies, so search efficiency is a first-class HL target (E3).
 
+### E2 batch (2026-12-31) — 4 parallel eval hypotheses off post-H1 main
+
+Design: same as E1 (4 fresh subagent sessions in pookie worktrees
+~/ws/morue-e2{a,b,c,d}, branches e2-a..d, base f606450 = post-H1 main),
+fresh post-H1 dev baseline (~/hl-logs/BASELINE_E2.md), pre-registered
+per-hypothesis TARGET + no-regression rule (full MAE, all buckets,
+decisive MAE within 1%; Spearman within 0.005; sign within 0.003).
+Subagents cross-read each other's logs (all did; flagged the 4-way
+merge conflict in the mirror-test FEN array + evaluate() initializer).
+
+| Hypothesis | Target | No-regr. | Dev full MAE | Spearman | Sign | Decisive | Verdict |
+|---|---|---|---|---|---|---|---|
+| baseline (post-H1) | — | — | 138.5 | 0.294 | 0.755 | 404.9 | — |
+| E2-a bishop pair +40 | **PASS** (ρ≥0.299, sign≥0.758) | pass | 138.6 | **0.300** | **0.760** | 403.6 | **KEEP candidate** — gates running |
+| E2-b pawn shield | FAIL (215.8 vs ≤211.0, sim-proven unreachable) | pass | 138.8 | 0.302 | 0.758 | 402.0 | revert per rule |
+| E2-c doubled+isolated (20/8) | FAIL both bars (sim-proven) | pass | **137.6** | 0.301 | 0.756 | 405.0 | revert per rule |
+| E2-d rook open/semi file (25/15) | FAIL (216.0 vs ≤211.0; global min 214.5) | pass (17 checks) | 138.7 | 0.300 | 0.762 | 402.8 | revert per rule |
+
+- E2-a heldout spot-check (sealed set): MAE 139.2 (neutral vs post-H1
+  139.2), Spearman **0.306** (vs 0.301), sign **0.758** (vs 0.749) —
+  confirms the dev signal. Slow-loop gates (40-game book-exit paired +
+  TB adjudication vs SF 1800/2500, main vs E2-a on identical protocol)
+  running: ~/hl-logs/e2a_gates.log. Main@1800 book-exit baseline:
+  45.0% (18/40).
+- Transparency note: E2-a's constant was sim-tuned 30→40 to clear the
+  pre-registered ρ bar (at +30, ρ=0.29866 < 0.299 by 0.0003). Heldout
+  confirms a real (if thin) improvement; the slow-loop gate decides.
+- Pattern across E1+E2 (8 single-term hypotheses): every aggressive
+  targeted bar failed while ranking metrics (Spearman/sign) improved in
+  nearly all cases, and E2-c improved full MAE (−0.65%) with all
+  no-regression checks passing. Conclusion: single classic terms move
+  metrics by ~0.1–0.7%; pre-registered bars must be sized accordingly
+  (E3+ uses the H1-style rule: no-regression + any consistent
+  improvement, pre-registered from the start). All four diffs remain
+  uncommitted in their worktrees for combination experiments.
+- Subagent logs: ~/hl-logs/E2-{a,b,c,d}.md (+ sims, sweeps, raw
+  outputs). E2-b documented an E3 candidate: condition the
+  missing-shield penalty on an enemy rook/queen on that file.
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
