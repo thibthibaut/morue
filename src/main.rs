@@ -1131,9 +1131,12 @@ mod tests {
     #[test]
     fn test_eval_material() {
         // White has an extra rook on a1, whose piece-square bonus is 0;
-        // the kings cancel out (both read table index 60 at any phase)
+        // the kings cancel out (both read table index 60 at any phase).
+        // The +500 material lead opens the E5-c mop-up gate: losing king
+        // e8 has center Manhattan distance 3, the kings are at Manhattan
+        // distance 7, no pawns exist, so the bonus is (47*3 + 16*7)/10 = 25.
         let board = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 500, "eval of king + rook vs king");
+        assert_eq!(BasicEval.evaluate(&board), 525, "eval of king + rook vs king");
     }
 
     #[test]
@@ -1182,13 +1185,21 @@ mod tests {
         // Bare kings plus one white piece. The kings cancel (both read
         // table index 60 at any phase), so each case pins one material
         // value and one table entry, including the table orientation
+        // The R/Q cases open the E5-c mop-up gate (lead >= 300, and
+        // rook/queen endgames can mate): kings e1/e8 give center
+        // Manhattan distance 3 and king distance 7, no pawns exist, so
+        // each gains the same (47*3 + 16*7)/10 = 25 mop-up bonus on top
+        // of material + table. The N/B cases are dead draws (KNvK/KBvK
+        // cannot mate): the gate's has_insufficient_material exclusion
+        // keeps them closed, so they score material + table only. The
+        // pawn cases stay below the 300 cp gate and are unchanged.
         let cases = [
-            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325), // N b3: 320 + 5
-            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10
-            ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 505),  // R d1: 500 + 5
-            ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 905), // Q b3: 900 + 5
-            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5
-            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 105),  // P a2: 100 + 5
+            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325), // N b3: 320 + 5 (dead draw, gate closed)
+            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10 (dead draw, gate closed)
+            ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 530),  // R d1: 500 + 5 + 25
+            ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 930), // Q b3: 900 + 5 + 25
+            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5 (gate closed)
+            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 105),  // P a2: 100 + 5 (gate closed)
         ];
         for (fen, expected) in cases {
             let board = Board::from_fen(fen).unwrap();
@@ -1203,6 +1214,7 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 10, "eval mismatch for the king case");
 
         // The black mirror of the knight case pins black direct indexing
+        // (KNvK is a dead draw: the gate stays closed for Black too)
         let board = Board::from_fen("4k3/8/1n6/8/8/8/8/4K3 b - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), -325, "eval mismatch for black knight");
     }
@@ -1227,17 +1239,24 @@ mod tests {
         // The promoted piece raises the phase (queen: 900, knight: 320,
         // both below KING_TAPER_CAP), so the kings taper toward the
         // middlegame table and net +18 (queen) resp. +6 (knight) on top
-        // of the piece's own value
+        // of the piece's own value. The queen promotion also opens the
+        // E5-c mop-up gate (KQvK can mate; lead >= 300): losing king a1
+        // has center Manhattan distance 6, the kings (h1 vs a1) are at
+        // Manhattan distance 7, and no pawns remain, adding
+        // (47*6 + 16*7)/10 = 39. The knight promotion lands in KNvK, a
+        // dead draw: the gate's has_insufficient_material exclusion
+        // keeps it closed, so it scores material + taper only.
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
-        assert_eq!(BasicEval.evaluate(&queen), 908, "eval after c8=Q");
+        assert_eq!(BasicEval.evaluate(&queen), 947, "eval after c8=Q");
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight)));
         assert_eq!(BasicEval.evaluate(&knight), 296, "eval after c8=N");
 
-        // The black mirror: pawn on c2, kings cancel, then net -18
+        // The black mirror: pawn on c2, kings cancel, then net -18 and
+        // the mirrored mop-up bonus of -39
         let board = Board::from_fen("K6k/8/8/8/8/8/2p5/8 b - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), -150, "eval before black promotion");
         let queen = board.make_move(&find_move(&board, 10, 2, Some(Kind::Queen)));
-        assert_eq!(BasicEval.evaluate(&queen), -908, "eval after c1=Q");
+        assert_eq!(BasicEval.evaluate(&queen), -947, "eval after c1=Q");
     }
 
     #[test]
@@ -1282,8 +1301,12 @@ mod tests {
         for turn in ["w", "b"] {
             let fen = format!("4k3/8/8/3N4/4P3/8/8/4K3 {turn} - - 0 1");
             let board = Board::from_fen(&fen).unwrap();
-            // N d5: 320 + 20, P e4: 100 + 20, kings cancel
-            assert_eq!(BasicEval.evaluate(&board), 460, "eval mismatch for {fen}");
+            // N d5: 320 + 20, P e4: 100 + 20, kings cancel. The +420
+            // lead opens the E5-c gate: mop-up (47*3 + 16*7)/10 = 25
+            // minus the tropism penalty for the winning king e1 sitting
+            // at Manhattan distance 3 from its only pawn e4
+            // (3 * 6*3 / 6 = 9) nets +16.
+            assert_eq!(BasicEval.evaluate(&board), 476, "eval mismatch for {fen}");
         }
 
         // Kingless positions score without a king; the king material
@@ -1313,28 +1336,36 @@ mod tests {
     fn test_eval_bishop_pair() {
         // Two white bishops on a1/h1 read -20 each and the kings
         // cancel (both read king table index 60 = 0 at any phase):
-        // 2*330 - 40 + 40 pair bonus = 660
+        // 2*330 - 40 + 40 pair bonus = 660. KBBvK can force mate, so
+        // the dead-draw exclusions do not apply and the +660 lead opens
+        // the E5-c mop-up gate (kings e1/e8, no pawns): +25.
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 660, "bishop pair bonus for White");
+        assert_eq!(BasicEval.evaluate(&board), 685, "bishop pair bonus for White");
 
         // The black mirror scores the negation
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/4K3 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -660, "bishop pair bonus for Black");
+        assert_eq!(BasicEval.evaluate(&board), -685, "bishop pair bonus for Black");
 
-        // A lone bishop earns no bonus: 330 - 20 = 310
+        // A lone bishop earns no pair bonus: 330 - 20 = 310. KBvK is a
+        // dead draw, so the gate's has_insufficient_material exclusion
+        // keeps the mop-up term closed (no +25 here).
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 310, "no bonus for a lone bishop");
 
         // Three bishops still get the flat bonus only once:
-        // 3*330 - 40 + 40 = 990 (a1: -20, b1: -10, g1: -10)
+        // 3*330 - 40 + 40 = 990 (a1: -20, b1: -10, g1: -10), + 25 mop-up
         let board = Board::from_fen("4k3/8/8/8/8/8/8/BB2K1B1 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 990, "flat bonus with three bishops");
+        assert_eq!(BasicEval.evaluate(&board), 1015, "flat bonus with three bishops");
 
-        // White pair vs black lone bishop: 660 - 310 = 350
+        // White pair vs black lone bishop on a8 (330 - 20 = 310):
+        // base = 660 - 310 = 350. The +330 material lead opens the gate
+        // (KBBvKB can mate; neither dead-draw exclusion matches), and
+        // the kings e1/e8 add the usual +25 mop-up -> 375.
         let board = Board::from_fen("b3k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 350, "pair vs lone bishop");
+        assert_eq!(BasicEval.evaluate(&board), 375, "pair vs lone bishop");
 
         // Both sides hold a pair: the symmetric bonuses cancel exactly
+        // and the material is equal, so the E5-c gate stays closed
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 0, "2v2 bishop pairs cancel");
     }
@@ -1490,9 +1521,229 @@ mod tests {
         // Phase exactly KING_TAPER_CAP (Q + 3R = 2400): the middlegame
         // table applies exactly. Pins the cap value — a cap of 2401
         // would interpolate and score 2434 instead of 2435 (both
-        // verified against the release binary).
+        // verified against the release binary). The +2400 lead opens
+        // the E5-c mop-up gate: losing king e8 has center Manhattan
+        // distance 3, the kings (g1 vs e8) are at Manhattan distance 9,
+        // no pawns exist, adding (47*3 + 16*5)/10 = 22 -> 2457.
         let board = Board::from_fen("4k3/8/8/8/8/8/3Q4/R1R1R1K1 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 2435, "cap boundary eval");
+        assert_eq!(BasicEval.evaluate(&board), 2457, "cap boundary eval");
+    }
+
+    // ---- E5-c: mop-up evaluation + endgame king-pawn tropism ----
+
+    #[test]
+    fn test_eval_mopup_gate() {
+        // The critical E5-c guard: the term must NEVER fire in equal
+        // or near-equal positions, no matter how the kings are placed.
+        // Bare kings in opposite corners (maximal mop-up geometry):
+        // material is equal, so the eval is exactly 0.
+        let board = Board::from_fen("k7/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "equal material: gate closed");
+        // Equal-material rook endgame with imbalanced king placement:
+        // rooks and kings cancel exactly, gate closed.
+        let board = Board::from_fen("r3k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "equal rooks: gate closed");
+        // Below the 300 cp threshold (+200, two pawns): no mop-up.
+        // P a2: 100 + 5, P b2: 100 + 10, kings cancel -> 215 exactly.
+        let board = Board::from_fen("4k3/8/8/8/8/8/PP6/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 215, "+200 stays below the gate");
+        // At the threshold (+300, three pawns): the gate opens.
+        // Base 325 (a2: 105, b2: 110, c2: 110); mop-up (47*3 + 16*7)/10
+        // = 25 minus tropism: all three pawns share the most advanced
+        // rank, nearest is c2 at Manhattan distance 3 from K e1, so
+        // 3 * 6*3 / 6 = 9; net +16 -> 341. Pins the >= boundary: a
+        // threshold of 301 would leave 325, one of 200 would fire on
+        // the case above.
+        let board = Board::from_fen("4k3/8/8/8/8/8/PPP5/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 341, "+300 opens the gate");
+        // The black mirror scores the negation.
+        let board = Board::from_fen("4k3/ppp5/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -341, "black +300 opens the gate");
+    }
+
+    #[test]
+    fn test_eval_mopup_dead_draw_cohort() {
+        // E5-c review findings B.1/B.3: the material gate alone fires
+        // on positions that are DRAWN despite the material lead
+        // (label ~0, inside the label-based equal bucket the
+        // pre-registered guard protects). After the dead-draw
+        // exclusions, the term must stay closed on all of them: each
+        // eval is bit-identical to the pre-E5-c baseline. All values
+        // hand-computed from the tables and verified against both the
+        // reference binary and the release binary.
+        let drawn = [
+            // KBvK: FIDE dead position (has_insufficient_material).
+            // B b3: 330 + 10, kings cancel.
+            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340),
+            // KBvK with corner geometry (review counterexample):
+            // B c1: 330 - 10, kings net -2 (k a8 tapers to +2).
+            ("k7/8/8/8/8/8/8/2B1K3 w - - 0 1", 318),
+            // KNvK: FIDE dead position. N b3: 320 + 5, kings cancel.
+            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325),
+            // KNNvK: cannot force mate (explicit check; FIDE does not
+            // call it insufficient because mate is possible with
+            // help). N c2: 320 + 0, N d2: 320 + 5, kings cancel.
+            ("4k3/8/8/8/8/8/2N1N3/4K3 w - - 0 1", 645),
+            // Wrong-colored bishop + rook pawn with the defender king
+            // on the promotion square: textbook draw (explicit check).
+            // P a7: 100 + 50, B c1: 330 - 10, kings net -7.
+            ("k7/P7/8/1K6/8/8/8/2B5 w - - 0 1", 463),
+        ];
+        for (fen, expected) in drawn {
+            let board = Board::from_fen(fen).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                expected,
+                "dead draw must not fire the mop-up term: {fen}"
+            );
+            // The exclusions are color-symmetric: the mirror negates.
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&mirrored),
+                -expected,
+                "dead-draw mirror must negate: {fen}"
+            );
+        }
+        // Controls: the exclusions are specific, not blanket — the gate
+        // still opens where the endgame is genuinely won.
+        let won = [
+            // KBBvK: two bishops force mate (also pinned in
+            // test_eval_bishop_pair): 660 + 25 mop-up.
+            ("4k3/8/8/8/8/8/8/B3K2B w - - 0 1", 685),
+            // KRvK: rook endgames still fire (also pinned in
+            // test_eval_material): 500 + 25 mop-up.
+            ("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", 525),
+            // Correct-colored bishop + rook pawn (B d3 is light, the
+            // a8 promotion square is light): winnable, gate open.
+            // Base 483 (P a7: 150, B d3: 340, kings net -7) + mop-up
+            // 44 (CMD(a8) = 6, MD(b5,a8) = 4) - tropism 9 (own pawn
+            // a7 at distance 3 from K b5) = 518.
+            ("k7/P7/8/1K6/8/3B4/8/8 w - - 0 1", 518),
+            // KNN vs K+P: the defender has a pawn, so this is not the
+            // bare-king dead draw; gate open. Base 525 (N c2: 320,
+            // N d2: 325, p c3: -120) + mop-up 25 - tropism 12 (enemy
+            // pawn c3 at distance 4 from K e1) = 538.
+            ("4k3/8/8/8/8/2p5/2N1N3/4K3 w - - 0 1", 538),
+        ];
+        for (fen, expected) in won {
+            let board = Board::from_fen(fen).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                expected,
+                "won endgame must still fire the mop-up term: {fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_eval_mopup_edge_corner_and_proximity() {
+        // Hand-computed mop-up values (all KRK-like: White up a rook,
+        // no pawns, so tropism is 0 and the delta over the material +
+        // PST base is pure mop-up). All values verified against the
+        // release binary.
+        // Losing king e8 (center distance 3), kings at distance 7:
+        // base 500 (kings cancel), mop-up (47*3 + 16*7)/10 = 25.
+        let central = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&central), 525, "losing king near center");
+        // Losing king a8 in the corner (center distance 6), same
+        // winning king e1: base 496 (k a8 reads king table index 56,
+        // tapered to +4 at phase 500), mop-up (47*6 + 16*3)/10 = 33
+        // (king distance 11) -> 529.
+        let corner = Board::from_fen("k7/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&corner), 529, "losing king in the corner");
+        // Same cornered losing king, winning king one step closer
+        // (a7 vs a8 keeps the black king table value identical, so the
+        // base is the same 496): center distance 5, king distance 10,
+        // mop-up (47*5 + 16*4)/10 = 29 -> 525. The corner is preferred
+        // by exactly the mop-up delta, base evals being equal.
+        let edge = Board::from_fen("8/k7/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&edge), 525, "losing king on the edge");
+        assert!(
+            BasicEval.evaluate(&corner) > BasicEval.evaluate(&edge),
+            "mop-up must prefer the cornered losing king"
+        );
+        // Winning-king proximity gradient with the losing king fixed
+        // on a8 and an identical base of 496 (K e1/e2/d2/c2 all read a
+        // tapered king value of 0 at phase 500). Hand-computed mop-up
+        // (47*6 + 16*(14-MD))/10 by king distance MD:
+        // MD 11 -> 33 (529), MD 10 -> 34 (530), MD 9 -> 36 (532),
+        // MD 8 -> 37 (533).
+        let far = BasicEval.evaluate(&corner); // K e1, MD 11 -> 529
+        let closer = Board::from_fen("k7/8/8/8/8/8/4K3/R7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&closer), 530, "K e2, MD 10");
+        let close = Board::from_fen("k7/8/8/8/8/8/3K4/R7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&close), 532, "K d2, MD 9");
+        let closest = Board::from_fen("k7/8/8/8/8/8/2K5/R7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&closest), 533, "K c2, MD 8");
+        assert!(
+            far < BasicEval.evaluate(&closer)
+                && BasicEval.evaluate(&closer) < BasicEval.evaluate(&close)
+                && BasicEval.evaluate(&close) < BasicEval.evaluate(&closest),
+            "mop-up must reward the winning king closing in"
+        );
+    }
+
+    #[test]
+    fn test_eval_mopup_tropism() {
+        // King-pawn tropism hand-computed on three FENs (White up a
+        // rook, so the gate is open; all values verified against the
+        // release binary).
+        // Winning king e1, own pawn e4 (most advanced rank), no enemy
+        // pawns: mop-up (47*3 + 16*7)/10 = 25, tropism penalty
+        // 3 * 6*3 / 6 = 9 (distance 3), net +16 over the base 620
+        // (R a1: 500, P e4: 100 + 20, kings cancel) -> 636.
+        let far = Board::from_fen("4k3/8/8/8/4P3/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&far), 636, "winning king far from its pawn");
+        // Same position with the winning king on e2 (identical base:
+        // K e2 also reads a tapered 0): distance to the pawn 2 ->
+        // penalty 3 * 6*2 / 6 = 6, king distance to e8 is 6 -> mop-up
+        // (47*3 + 16*8)/10 = 26, net +20 -> 640. Closer to the pawn is
+        // better by exactly the net delta.
+        let near = Board::from_fen("4k3/8/8/8/4P3/8/4K3/R7 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&near), 640, "winning king near its pawn");
+        assert!(
+            BasicEval.evaluate(&near) > BasicEval.evaluate(&far),
+            "tropism must reward the winning king approaching its pawn"
+        );
+        // Enemy-pawn class: no own pawns, black pawn d5 at Manhattan
+        // distance 5 from K e1 -> penalty 3 * 3*5 / 3 = 15; mop-up 25,
+        // net +10 over the base 380 (R a1: 500, p d5: -(100 + 20),
+        // kings cancel) -> 390.
+        let enemy_pawn = Board::from_fen("4k3/8/8/3p4/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&enemy_pawn),
+            390,
+            "winning king drawn toward the enemy pawn"
+        );
+    }
+
+    #[test]
+    fn test_eval_mopup_mirror_symmetry() {
+        // Positions where the E5-c term fires (both colors winning)
+        // must keep the exact color-mirror symmetry of the eval.
+        let fens = [
+            // The KRK oracle: White up a rook, mop-up fires
+            "1R6/8/8/8/8/7k/4K3/8 w - - 0 1",
+            // White up a rook + pawn: mop-up and own-pawn tropism
+            "4k3/8/8/8/4P3/8/8/R3K3 w - - 0 1",
+            // White up a rook vs a black pawn: enemy-pawn tropism
+            "4k3/8/8/3p4/8/8/8/R3K3 w - - 0 1",
+            // Black up a queen vs two white pawns: Black winning
+            "2q1k3/8/8/8/8/PP6/8/4K3 b - - 0 1",
+            // Three pawns up, all on one rank (tropism classes degenerate)
+            "4k3/8/8/8/8/8/PPP5/4K3 w - - 0 1",
+            // Gate closed but kings asymmetry present: must stay symmetric
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "Eval mirror symmetry failed for {fen}"
+            );
+        }
     }
 
     // ---- Search ----
