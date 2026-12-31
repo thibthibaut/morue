@@ -1162,6 +1162,11 @@ mod tests {
             "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1",
             // Asymmetric kings at phase 0: exercises the endgame king table
             "4k3/8/8/8/3K4/8/8/8 w - - 0 1",
+            // Pawn-structure terms: doubled, tripled + isolated, and
+            // three isolated pawns
+            "4k3/8/8/8/8/2P5/1PP5/4K3 w - - 0 1",
+            "4k3/8/8/8/P7/P7/P7/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/P1P1P3/4K3 w - - 0 1",
             // Bishop-pair imbalances: the bonus must stay color-symmetric
             "4k3/8/8/8/8/8/8/B3K2B w - - 0 1",
             "b3k3/8/8/8/8/8/8/B3K2B w - - 0 1",
@@ -1238,6 +1243,76 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), -150, "eval before black promotion");
         let queen = board.make_move(&find_move(&board, 10, 2, Some(Kind::Queen)));
         assert_eq!(BasicEval.evaluate(&queen), -908, "eval after c1=Q");
+    }
+
+    #[test]
+    fn test_eval_doubled_pawns() {
+        // White pawns b2, c2, c3: the c-file is doubled (one pawn
+        // beyond the first, -20) but not isolated (the b-file pawn
+        // neighbors it). Material + tables give 310, so 310 - 20 = 290.
+        let board = Board::from_fen("4k3/8/8/8/8/2P5/1PP5/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 290, "eval of doubled pawns");
+        // The color mirror negates the score
+        let board = Board::from_fen("4k3/1pp5/2p5/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            -290,
+            "eval of mirrored doubled pawns"
+        );
+        // Tripled pawns on an isolated file compose both penalties:
+        // two extra pawns (-40) plus three isolated pawns (-24)
+        let board = Board::from_fen("4k3/8/8/8/P7/P7/P7/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            246,
+            "eval of tripled isolated pawns"
+        );
+        // Doubled pawns with no friendly pawn on an adjacent file get
+        // both penalties: one extra pawn (-20) plus two isolated (-16)
+        let board = Board::from_fen("4k3/8/8/8/8/2P5/2P5/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            164,
+            "eval of doubled isolated pawns"
+        );
+    }
+
+    #[test]
+    fn test_eval_isolated_pawns() {
+        // Pawns a2 and c2 have no friendly pawn on an adjacent file, so
+        // both are isolated (-8 each). Pawns a2 and b2 have the same
+        // material + table value (215) but are connected: no penalty.
+        let isolated = Board::from_fen("4k3/8/8/8/8/8/P1P5/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&isolated), 199, "eval of isolated pawns");
+        let connected = Board::from_fen("4k3/8/8/8/8/8/PP6/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&connected),
+            215,
+            "eval of connected pawns"
+        );
+        // Three isolated pawns (a2, c2, e2): -24 from the 295 baseline
+        let board = Board::from_fen("4k3/8/8/8/8/8/P1P1P3/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            271,
+            "eval of three isolated pawns"
+        );
+        // Black isolated pawns mirror the white score
+        let board = Board::from_fen("4k3/p1p5/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            -199,
+            "eval of black isolated pawns"
+        );
+        // A lone pawn is NOT isolated: with fewer than two pawns the
+        // color has no pawn structure left to weaken, so K+P vs K
+        // scores material + table value only (100 - 10 = 90)
+        let board = Board::from_fen("4k3/8/8/8/8/2P5/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            90,
+            "a lone pawn is not isolated"
+        );
     }
 
     #[test]

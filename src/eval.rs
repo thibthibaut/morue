@@ -13,12 +13,13 @@ pub trait Evaluate {
 }
 
 // The basic evaluation: classic material values plus piece-square
-// tables, plus a flat bonus for holding the bishop pair
+// tables, plus a flat bonus for holding the bishop pair, plus
+// penalties for doubled and isolated pawns
 pub struct BasicEval;
 
 impl Evaluate for BasicEval {
     fn evaluate(&self, board: &Board) -> i32 {
-        let mut score = 0;
+        let mut score = pawn_structure_score(board);
         let phase = game_phase(board);
         let mut white_bishops = 0;
         let mut black_bishops = 0;
@@ -40,6 +41,62 @@ impl Evaluate for BasicEval {
         }
         score + bishop_pair_bonus(white_bishops, black_bishops)
     }
+}
+
+// Pawn-structure score: penalties for doubled and isolated pawns, from
+// White's perspective (negative when White's pawn structure is worse).
+// Doubled: each pawn beyond the first on a file. Isolated: a pawn with
+// no friendly pawns on adjacent files, but only when its color has at
+// least two pawns — a lone pawn (K+P vs K) has no pawn structure left
+// to weaken. Both colors use the same constants, so the term is
+// color-symmetric.
+fn pawn_structure_score(board: &Board) -> i32 {
+    let mut white_files = [0; 8];
+    let mut black_files = [0; 8];
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece {
+            if p.kind == Kind::Pawn {
+                match p.color {
+                    Color::White => white_files[square % 8] += 1,
+                    Color::Black => black_files[square % 8] += 1,
+                }
+            }
+        }
+    }
+    structure_penalty(&black_files) - structure_penalty(&white_files)
+}
+
+// Pawn-structure penalty constants, chosen by an offline additive sim
+// over the dev split (eval terms compose linearly, so one engine run
+// plus per-FEN pawn-file counts scores any constant pair exactly; the
+// sim was validated against the real binary on all dev positions).
+// Doubled pawns cost more than isolated ones here: the dev labels
+// penalize stacked pawns roughly 2.5x as much as unneighbored ones.
+const DOUBLED_PAWN_PENALTY: i32 = 20;
+const ISOLATED_PAWN_PENALTY: i32 = 8;
+
+// One color's pawn-structure penalty from its per-file pawn counts:
+// DOUBLED_PAWN_PENALTY for each pawn beyond the first on a file, plus
+// ISOLATED_PAWN_PENALTY for each pawn on a file whose adjacent files
+// hold no friendly pawns (only when the color has 2+ pawns in total).
+fn structure_penalty(files: &[i32; 8]) -> i32 {
+    let total: i32 = files.iter().sum();
+    let mut penalty = 0;
+    for file in 0..8 {
+        let count = files[file];
+        if count == 0 {
+            continue;
+        }
+        penalty += DOUBLED_PAWN_PENALTY * (count - 1);
+        if total >= 2 {
+            let left = if file > 0 { files[file - 1] } else { 0 };
+            let right = if file < 7 { files[file + 1] } else { 0 };
+            if left == 0 && right == 0 {
+                penalty += ISOLATED_PAWN_PENALTY * count;
+            }
+        }
+    }
+    penalty
 }
 
 // Flat bonus for holding two or more bishops, in centipawns. The check
