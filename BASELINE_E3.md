@@ -32,15 +32,27 @@ scale (naive logistic inversions of clean winrates disagree by ~450
 Elo between the 1800 and 2500 points); report winrate curves, treat
 Elo inversions as rough ballparks only.
 
-## 2. Reference measurements (appended from baseline run)
+## 2. Reference measurements (from baseline run 2026-12-31)
 
-Pending — fill from `~/hl-logs/baseline_2026-12-31.log`:
+Log: `~/hl-logs/baseline_2026-12-31.log` (clean conditions
+throughout). Full write-up in EXPERIMENTS.md ("Canonical baseline
+re-measurement"); plottable rows in experiments/metrics.csv.
 
-- [ ] search-eval MAE @50ms, current main (bridge to post-H1 107.1)
-- [ ] search-eval MAE @200ms, current main (NEW medium-loop standard)
-- [ ] time curve vs SF2500: winrate @100/200/500/1000ms
-- [ ] rating curve @500ms: winrate vs SF1800 / SF2500 / SF3000
-- [ ] static MAE dev + heldout spot-check, current main
+- [x] search-eval MAE @50ms, current main (bridge): **105.2 /
+  rho 0.420 / sign 0.823 / depth 5.4** (post-H1 was 107.1/0.407/
+  0.830/5.0 — E2-a+E3-perf together: MAE −1.8%, depth +0.4)
+- [x] search-eval MAE @200ms, current main (NEW medium-loop
+  standard): **101.2 / rho 0.450 / sign 0.861 / depth 6.9**
+- [x] time curve vs SF2500: **17.5% @100ms, 13.8% @200ms, 18.8%
+  @500ms, 28.8% @1000ms** (40 games each; ~+110 Elo per 10× time —
+  below typical, eval-limited hypothesis)
+- [x] rating curve @500ms: **46.2% vs SF1800, 18.8% vs SF2500,
+  2.5% vs SF3000** (monotonic; UCI_Elo inversions inconsistent →
+  winrates are the reportable metric)
+- [x] static MAE current main: identical to E2-a by construction
+  (E3-perf touches search only; eval.rs untouched) — dev 138.6,
+  heldout 139.2/rho 0.306/sign 0.758; fresh canonical run queued
+  on pookie for the metrics.csv row
 
 ## 3. E3 hypotheses (pre-registered)
 

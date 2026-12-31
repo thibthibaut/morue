@@ -1,0 +1,40 @@
+experiment,commit,date,metric,value,protocol,conditions,notes
+E0-baseline,7484ecb,2026-12-22,static_mae_heldout,140.3,static-v1,clean,n=11694 sealed
+E0-baseline,7484ecb,2026-12-22,static_mae_dev,139.6,static-v1,clean,n=46553
+post-H1,bb4e21b,2026-12-30,static_mae_dev,138.5,static-v1,clean,tapered king PST merged
+post-H1,bb4e21b,2026-12-30,static_mae_heldout,139.2,static-v1,clean,
+post-H1,bb4e21b,2026-12-30,static_spearman_heldout,0.301,static-v1,clean,
+post-H1,bb4e21b,2026-12-30,static_sign_heldout,0.749,static-v1,clean,
+post-H1,bb4e21b,2026-12-30,search_mae_50ms,107.1,tc50-se2000,clean,first medium-loop baseline
+post-H1,bb4e21b,2026-12-30,search_spearman_50ms,0.407,tc50-se2000,clean,
+post-H1,bb4e21b,2026-12-30,search_depth_mean_50ms,5.0,tc50-se2000,clean,
+post-H1,bb4e21b,2026-12-30,gate_sf1800_100ms,45.0,tc100-bookexit,clean,40 games paired+TB
+post-H1,bb4e21b,2026-12-30,gate_sf2500_100ms,6.2,tc100-bookexit,contested,CPU-contended window (see EXPERIMENTS.md hygiene note)
+post-H1,bb4e21b,2026-12-30,gate_startpos_sf1800_100ms,37.5,tc100-startpos,clean,legacy startpos protocol
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_mae_dev,138.6,static-v1,clean,+40cp merged
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_spearman_dev,0.300,static-v1,clean,
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_sign_dev,0.760,static-v1,clean,
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_mae_heldout,139.2,static-v1,clean,
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_spearman_heldout,0.306,static-v1,clean,
+E2-a-bishop-pair,32e4ae1,2026-12-31,static_sign_heldout,0.758,static-v1,clean,
+E2-a-bishop-pair,32e4ae1,2026-12-31,gate_sf1800_100ms,40.0,tc100-bookexit,clean,vs main 45.0 p=0.651
+E2-a-bishop-pair,32e4ae1,2026-12-31,gate_sf2500_100ms,16.2,tc100-bookexit,contested,vs main 6.2 p=0.157; main ref contested
+E3-perf-quiescence,10a2b2c,2026-12-31,bench_nps_speedup_100ms,1.7-2.9x,tc100-bench,clean,variant C exactness-preserving
+E3-perf-quiescence,10a2b2c,2026-12-31,gate_sf1800_100ms,43.8,tc100-bookexit,clean,vs main 47.5 p=0.736
+E3-perf-quiescence,10a2b2c,2026-12-31,gate_sf2500_100ms,13.8,tc100-bookexit,clean,vs main 18.8 p=0.544
+main-pre-E3,139e4c9,2026-12-31,search_mae_200ms,101.2,tc200-se2000,clean,NEW canonical medium-loop standard
+main-pre-E3,139e4c9,2026-12-31,search_spearman_200ms,0.450,tc200-se2000,clean,
+main-pre-E3,139e4c9,2026-12-31,search_sign_200ms,0.861,tc200-se2000,clean,
+main-pre-E3,139e4c9,2026-12-31,search_depth_mean_200ms,6.9,tc200-se2000,clean,
+main-pre-E3,139e4c9,2026-12-31,search_mae_50ms,105.2,tc50-se2000,clean,bridge vs post-H1 107.1
+main-pre-E3,139e4c9,2026-12-31,timecurve_sf2500_100ms,17.5,tc100-bookexit,clean,40 games
+main-pre-E3,139e4c9,2026-12-31,timecurve_sf2500_200ms,13.8,tc200-bookexit,clean,40 games
+main-pre-E3,139e4c9,2026-12-31,timecurve_sf2500_500ms,18.8,tc500-bookexit,clean,40 games
+main-pre-E3,139e4c9,2026-12-31,timecurve_sf2500_1000ms,28.8,tc1000-bookexit,clean,40 games; ~+110 Elo per 10x time
+main-pre-E3,139e4c9,2026-12-31,ratingcurve_sf1800_500ms,46.2,tc500-bookexit,clean,40 games
+main-pre-E3,139e4c9,2026-12-31,ratingcurve_sf2500_500ms,18.8,tc500-bookexit,clean,shared with timecurve
+main-pre-E3,139e4c9,2026-12-31,ratingcurve_sf3000_500ms,2.5,tc500-bookexit,clean,40 games
+main-pre-E3,139e4c9,2026-12-31,static_mae_dev,138.6,static-v1,derived,identical to E2-a (E3-perf touches search only; fresh run queued)
+E3-a-LMR,e3-a,2026-12-31,bench_nodes_d8_delta,-54.1,depth8-bench,clean,target -15%; max score delta +20cp; pending pookie screens+gates
+E3-b-aspiration,e3-b,2026-12-31,bench_nodes_d8_delta,-12.52,depth8-bench,clean,target -10%; scores byte-identical d6-d10; pending pookie screens+gates
+E3-c-corrhist,e3-c,2026-12-31,bench_nodes_d8_delta,+20-30,depth8-bench,clean,node headwind; MAE target unlikely; pending pookie screens

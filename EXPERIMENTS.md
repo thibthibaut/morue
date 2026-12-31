@@ -572,3 +572,39 @@ cp 40 / 351397 — expected, the bishop-pair bonus stops cancelling
 inside the tree once captures unbalance bishop counts; the
 E3-perf exactness claim is vs the same eval, which the post-merge
 check confirms.
+
+### Canonical baseline re-measurement @ longer TC (2026-12-31, main 139e4c9)
+
+Full log: pookie ~/hl-logs/baseline_2026-12-31.log (clean conditions,
+load <1.5 throughout, nothing else running). Protocol: book-exit
+paired (book_exits20.fen, games-per-fen 2, colors reversed) + Syzygy
+TB adjudication vs SF19 --opponent-elo; MAE on first 2000 of
+sample_dev.tsv.
+
+**Search-eval MAE (medium loop):**
+| movetime | MAE | Spearman | sign | mean depth |
+|---|---|---|---|---|
+| 50ms (bridge) | 105.2 | 0.420 | 0.823 | 5.4 |
+| **200ms (NEW STANDARD)** | **101.2** | **0.450** | **0.861** | **6.9** |
+Bridge vs post-H1 @50ms (107.1/0.407/0.830/5.0): E2-a+E3-perf
+together improved MAE −1.8%, Spearman +0.013, and deepened search
+(5.0→5.4) at equal movetime — the speedup converting as designed.
+
+**Time curve vs SF2500 (winrate, 40 games each):**
+| movetime | 100ms | 200ms | 500ms | 1000ms |
+|---|---|---|---|---|
+| winrate | 17.5% | 13.8% | 18.8% | **28.8%** |
+100–500ms flat within noise (SE≈6pp); 1000ms clearly up. Naive
+logistic inversion: ~2230 Elo @100ms → ~2343 @1000ms ≈ **+110 Elo
+per 10× time**, below the typical +170–230 for engines at this
+level → consistent with eval-limited (not search-limited) strength
+in this TC range. Hypothesis to test with E3 search gains.
+
+**Rating curve @500ms (winrate, 40 games each):**
+| opponent | SF1800 | SF2500 | SF3000 |
+|---|---|---|---|
+| winrate | 46.2% | 18.8% | 2.5% |
+Clean monotonic separation. Naive inversions disagree (≈1774 /
+≈2246 / ≈2364) — the SF UCI_Elo scale is confirmed uncalibrated
+(compressed at both ends); **winrate curves are the reportable
+metric, Elo inversions are ballparks only**.
