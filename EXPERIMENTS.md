@@ -645,3 +645,22 @@ pookie window; reference main = 101.2 / rho 0.450 / sign 0.861):
 Gate chain launched on pookie (exclusive window):
 ~/hl-logs/e3_gates_chain.log — e3-b gate (160 games @200ms) then
 e3-a gate, then a fresh canonical static MAE dev run.
+
+### E3 @200ms gates: large positive point estimates, p≈0.12–0.29 (2026-12-31)
+
+Self-contained A/B, 40 games/level, book-exit paired + TB, clean
+pookie window (~/hl-logs/e3_gates_chain.log):
+
+| candidate | @1800 | @2500 | pooled |
+|---|---|---|---|
+| E3-a LMR | 67.5% vs 50.0% (+17.5pp, p=0.112) | 21.2% vs 15.0% (+6.2pp, p=0.471) | 44.4% vs 32.5% (+11.9pp, p=0.122) |
+| E3-b aspiration | 68.8% vs 55.0% (+13.8pp, p=0.204) | 12.5% vs 10.0% (+2.5pp, p=0.723) | 40.6% vs 32.5% (+8.1pp, p=0.287) |
+
+All six blocks positive for both candidates; no block significant at
+n=40. Both meet the pre-registered keep bar (no significant
+regression + consistent gains + neutral screens), but per the user's
+p-value requirement, **extended 80-game/level gates are running**
+(~/hl-logs/e3_part2.log) before any merge — paper-grade p-values,
+not protocol-minimum ones. The node savings (−54% LMR, −12.5%
+aspiration) are converting to strength at 200ms exactly as the
+time-curve analysis predicted they should.

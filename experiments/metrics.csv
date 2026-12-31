@@ -46,3 +46,9 @@ E3-c-corrhist,e3-c,2026-12-31,search_spearman_200ms,0.452,tc200-se2000,clean,tar
 E3-c-corrhist,e3-c,2026-12-31,search_mae_200ms_noreset,104.9,tc200-se2000-noreset,clean,auxiliary: persistence does not help (confounded with warm TT)
 E4-b-history,e4-b,2026-12-31,bench_nodes_d8_delta,-42.9,depth8-bench,clean,target -10% met 4x; 0cp score deltas; review+gate pending
 E4-c-SEE,e4-c,2026-12-31,bench_nodes_d8_delta,-54.4,depth8-bench,clean,V2 qsearch prune SEE<0; target -10% met 5x; <=5cp deltas; review+gate pending
+E3-b-aspiration,e3-b,2026-12-31,gate_sf1800_200ms,68.8,tc200-bookexit,clean,vs main 55.0; +13.8pp z=1.27 p=0.204 (n=40); extended 80-game gate running
+E3-b-aspiration,e3-b,2026-12-31,gate_sf2500_200ms,12.5,tc200-bookexit,clean,vs main 10.0; +2.5pp p=0.723
+E3-b-aspiration,e3-b,2026-12-31,gate_pooled_200ms,40.6,tc200-bookexit,clean,vs main 32.5; +8.1pp z=1.06 p=0.287 (n=80)
+E3-a-LMR,e3-a,2026-12-31,gate_sf1800_200ms,67.5,tc200-bookexit,clean,vs main 50.0; +17.5pp z=1.59 p=0.112 (n=40); extended 80-game gate running
+E3-a-LMR,e3-a,2026-12-31,gate_sf2500_200ms,21.2,tc200-bookexit,clean,vs main 15.0; +6.2pp p=0.471
+E3-a-LMR,e3-a,2026-12-31,gate_pooled_200ms,44.4,tc200-bookexit,clean,vs main 32.5; +11.9pp z=1.55 p=0.122 (n=80)
