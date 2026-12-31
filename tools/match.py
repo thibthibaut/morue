@@ -20,6 +20,8 @@ Usage (from the repo root; a release build is much faster):
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent greedy --games 8
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --games 2 --movetime 50
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --opponent-elo 1800 --games 20 --movetime 100
+  uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --start-fens book_exits.fen --games-per-fen 2 --movetime 100
+  uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --start-fens book_exits.fen --syzygy-path /path/to/syzygy --games-per-fen 2 --movetime 100
 """
 
 import argparse
@@ -27,6 +29,7 @@ import random
 import sys
 
 import chess
+import chess.syzygy
 import chess.engine
 
 PIECE_VALUES = {
@@ -118,11 +121,18 @@ def make_opponent(name, rng, engine_path, movetime_s, options=None):
 
 
 def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_plies,
-              opponent_engine_path=None, opponent_options=None):
+              opponent_engine_path=None, opponent_options=None,
+              start_fen=None, tb=None, tb_max_pieces=5):
     """Play one game and return its result from the engine's
     perspective. Errors are recorded, not raised; error_by names the
-    side at fault ("engine" or "opponent")."""
-    board = chess.Board()
+    side at fault ("engine" or "opponent"). Starts from start_fen when
+    given (book-exit style), else from the standard startpos. When tb
+    is given, positions with <= tb_max_pieces pieces (no castling
+    rights, no ep square) are adjudicated referee-side via Syzygy
+    probe_wdl instead of being played out."""
+    board = chess.Board(start_fen) if start_fen else chess.Board()
+    tb_winner = None       # color that wins per tablebase, None = draw
+    tb_adjudicated = False
     engine = None
     opponent = None
     opponent_is_engine = opponent_name == "engine"
@@ -150,6 +160,22 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
                 break
             board.push(move)
             plies += 1
+            if (tb is not None and not board.castling_rights
+                    and board.ep_square is None
+                    and chess.popcount(board.occupied) <= tb_max_pieces):
+                try:
+                    # WDL from the side-to-move perspective; cursed
+                    # wins / blessed losses count as win / loss here
+                    wdl = tb.probe_wdl(board)
+                except KeyError:
+                    wdl = None  # table file missing: no adjudication
+                if wdl is not None:
+                    tb_adjudicated = True
+                    if wdl > 0:
+                        tb_winner = board.turn
+                    elif wdl < 0:
+                        tb_winner = not board.turn
+                    break
     except Exception as exc:  # crash, timeout, broken pipe, init failure
         # `who` names the player whose select() was running; failures
         # before the first select are attributed by constructor
@@ -167,6 +193,14 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
     elif resigned_by is not None:
         termination = "resignation"
         result = "loss" if resigned_by == engine_color else "win"
+    elif tb_adjudicated:
+        termination = "tablebase"
+        if tb_winner is None:
+            result = "draw"
+        elif tb_winner == engine_color:
+            result = "win"
+        else:
+            result = "loss"
     elif outcome is None:
         result, termination = "draw", "ply cap"
     else:
@@ -199,6 +233,17 @@ def main():
                              "Stockfish: do NOT use Skill Level alone - with UCI_LimitStrength "
                              "the default UCI_Elo=1320 overrides it and cripples the engine)")
     parser.add_argument("--games", type=int, default=8)
+    parser.add_argument("--start-fens", default=None,
+                        help="file with one FEN per line (4 or 6 fields); games start from "
+                             "these book-exit positions instead of startpos, colors reversed "
+                             "per pair (TCEC/CCC style)")
+    parser.add_argument("--games-per-fen", type=int, default=2,
+                        help="games per start FEN (default 2 = one colors-reversed pair)")
+    parser.add_argument("--syzygy-path", default=None,
+                        help="directory with Syzygy .rtbw files; the referee adjudicates "
+                             "positions with <= --tb-max-pieces pieces via probe_wdl")
+    parser.add_argument("--tb-max-pieces", type=int, default=5,
+                        help="max piece count for tablebase adjudication (default 5)")
     parser.add_argument("--movetime", type=int, default=100, help="engine movetime in ms")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-plies", type=int, default=300)
@@ -211,8 +256,41 @@ def main():
         parser.error("--max-plies must be >= 1")
     if args.opponent_elo is not None and not 1320 <= args.opponent_elo <= 3190:
         parser.error("--opponent-elo must be in 1320..3190")
-    if args.games % 2 == 1:
+    if args.games_per_fen < 1:
+        parser.error("--games-per-fen must be >= 1")
+    if not 3 <= args.tb_max_pieces <= 7:
+        parser.error("--tb-max-pieces must be in 3..7")
+    if not args.start_fens and args.games % 2 == 1:
         print("note: odd --games leaves the color split unbalanced", file=sys.stderr)
+
+    start_fens = None
+    if args.start_fens:
+        start_fens = []
+        with open(args.start_fens) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                if len(line.split()) == 4:
+                    line += " 0 1"
+                start_fens.append(line)
+        if not start_fens:
+            parser.error("--start-fens file has no FENs")
+
+    tb = None
+    if args.syzygy_path:
+        tb = chess.syzygy.open_tablebase(args.syzygy_path)
+
+    # Game plan: (start_fen, engine_color, fen_number). Book-exit mode
+    # plays each FEN games-per-fen times with colors reversed per pair.
+    plan = []
+    if start_fens:
+        for fi, fen in enumerate(start_fens):
+            for g in range(args.games_per_fen):
+                plan.append((fen, chess.WHITE if g % 2 == 0 else chess.BLACK, fi + 1))
+    else:
+        for i in range(args.games):
+            plan.append((None, chess.WHITE if i % 2 == 0 else chess.BLACK, None))
 
     rng = random.Random(args.seed)
     movetime_s = args.movetime / 1000
@@ -228,12 +306,12 @@ def main():
     engine_faults = 0
     harness_faults = 0
 
-    for game_index in range(args.games):
-        engine_color = chess.WHITE if game_index % 2 == 0 else chess.BLACK
+    for game_index, (start_fen, engine_color, fen_no) in enumerate(plan):
         game = play_game(
             args.engine, movetime_s, args.opponent, engine_color, rng, args.max_plies,
             opponent_engine_path=args.opponent_engine,
             opponent_options=opponent_options,
+            start_fen=start_fen, tb=tb, tb_max_pieces=args.tb_max_pieces,
         )
         color = "white" if engine_color == chess.WHITE else "black"
         result = game["result"]
@@ -256,15 +334,20 @@ def main():
             shown = f"{result} ({game['termination']})"
         counts[result] += 1
         by_color[game["engine_color"]][result] += 1
+        extra = f" (start fen {fen_no})" if fen_no else ""
         print(
-            f"game {game_index + 1}: engine as {color}: {shown}, {game['plies']} plies",
+            f"game {game_index + 1}/{len(plan)}: engine as {color}: {shown}, "
+            f"{game['plies']} plies{extra}",
             flush=True,
         )
 
-    played = args.games - counts["error"]
+    if tb is not None:
+        tb.close()
+
+    played = len(plan) - counts["error"]
     score = counts["win"] + 0.5 * counts["draw"]
     print(
-        f"\nengine vs {args.opponent} over {args.games} games "
+        f"\nengine vs {args.opponent} over {len(plan)} games "
         f"(movetime {args.movetime}ms): "
         f"{counts['win']}W {counts['draw']}D {counts['loss']}L {counts['error']}E"
     )
