@@ -507,3 +507,29 @@ Full notes: subagent scratchpad morue-perf-findings.md; repro dirs
 | A1 | 2026-12 | c926baa | TT+killers+null-move+draws | n/a | n/a | n/a | fixed-depth 50% A/B | kept (efficiency) |
 | E0 | 2026-12-31 | 7484ecb | baseline BasicEval | **140.3** | 139.6 | 160.5 | not measured | baseline |
 | E1 | 2026-12-31 | 8f609a2 | 3-hypothesis parallel batch (H1 tapered king / H2 passed pawn / H3 bishop pair) | sealed | 138.5 (H1) | 158.3 (H1) | baseline running (Elo ladder) | all 3 REJECT under pre-registered rule; H1 strongest, zero regressions — merge pending review + criteria decision |
+
+### Measurement hygiene: E2-a @2500 gate likely CPU-contended (2026-12-31)
+
+Cross-checking the E3-perf gate baseline against the E2-a gate log
+revealed a discrepancy: the SAME main binary (~/ws/morue @675d23d,
+built 10:51, untouched since), SAME book_exits20.fen (created
+14:20:15, never modified — birth==mtime), SAME match.py, SAME
+protocol (100ms, TB adjudication) scored main vs SF2500 at **6.2%
+(2.5/40)** during the E2-a gates (14:20–14:46) but **~31% (6.5/21
+and counting)** in the E3-perf gate (started 14:49, load 1.4, no
+other processes). z≈2.6, p≈0.01 — not explainable by noise alone.
+Most plausible cause: the E2-a gate window overlaps the E3-perf
+verification builds/benches on pookie (e3perf binary built 14:48,
+immediately after); cargo release builds saturate the 4 cores and
+starve 100ms movetime games. The @2500 blocks ran last in the E2-a
+script, so they bore the brunt; @1800 blocks (45.0% then vs 47.5%
+now) look clean. Consequences:
+- E2-a @2500 A/B (6.2% vs 16.2%) is suspect if contention varied
+  between arms; the merge decision rests on dev target PASS +
+  heldout improvement + clean @1800 no-regression, which stand.
+- Absolute strength re-baselined: post-H1 main @100ms book-exit vs
+  SF2500 ≈ 25–31%, not 6%. Earlier absolute Elo estimates taken
+  during contended windows should be treated as lower bounds.
+- RULE (already known, now enforced): nothing else runs on pookie
+  while a movetime gate runs; verify with `uptime` + `ps` before
+  launching and before interpreting.
