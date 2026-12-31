@@ -390,6 +390,49 @@ rewrite), NUMA/packed-key TT (matters at 100+ threads).
 Suggested order: #7 → #1 → #4 → #2 → #3 → #5 → #6, each measured with
 the bench suite + search-eval MAE + fixed-depth games. Feeds E3.
 
+### Performance analysis (2026-12-31) — move generation is 92% of search time
+
+Read-only subagent analysis (instrumented /tmp copies, micro-benchmarks,
+fixed-depth A/B with identical nodes+scores). Headline:
+**`generate_legal_moves` = 92% of search time; 92% of nodes are
+quiescence nodes; 70% of not-in-check qnodes stand-pat-cutoff AFTER the
+full legal gen already ran** (src/search.rs gen at :339, stand-pat at
+:355) — wasting ~55–60% of all search time. Per node: 40.6 make_move +
+42.6 is_square_attacked calls, almost all inside move gen's legality
+checking (full 160B Board clone + attack scan per pseudo-legal move).
+
+Measured fix (built in /tmp, MORUE_FIX toggle): reorder quiescence to
+`is_in_check → is_draw → MAX_PLY → stand-pat cutoff → only then
+generate`, and generate captures+promotions only when not in check
+(new captures-only gen, 690ns vs 2211ns full legal gen). Result:
+**2.7–4.6× faster at byte-identical node counts and scores**;
+UCI bench @100ms: kiwipete **d2→d4** (203k→888k nps), startpos d5→d6,
+bookexit1 d3→d5, bookexit2 d4→d5, tactical d4→d5, pawn_endgame d16→d17.
+⚠ One conscious behavior change: stalemate at a not-in-check qnode is
+no longer detected (returns stand-pat) — Stockfish's qsearch behaves
+the same; stalemate still detected at all depth>0 nodes.
+
+Ranked philosophy-compatible optimizations (array board preserved,
+zero-dep): #1+#2 quiescence reorder + captures-only gen (measured 3–4×,
+~40 lines) → #4 stack-allocated move lists ([Move; 256]+len, ~5–12%)
+→ #3 cheaper legality check (pieces-only scratch make/unmake, ~15–25%)
+→ #5 same reorder in negamax (TT/draw probe before gen) → #6 cache king
+squares in Board → #7 fuse eval's two 64-square scans → #8 TT_SIZE
+1<<16→1<<18 (65k entries thrash at 100k–800k nps) → #9 Move 12B→4B →
+#10 ray-walk %8 wrap checks.
+
+Measured NOT-hotspots (don't spend effort): copy-make in the tree walk
+(1%, 29ns — fine; the problem is 40×/node legality calls), move
+ordering sort (1%), eval (3–5%), TT probes, is_draw/repetition path
+(<0.1%).
+
+Would REQUIRE bitboards (separate rewrite experiment only):
+legality-by-construction (pin/ray masks), precomputed attack tables
+(magic bitboards), bitboard movegen, incremental eval via popcounts.
+
+Full notes: subagent scratchpad morue-perf-findings.md; repro dirs
+/tmp/morue-{micro,instr,fix,fix-uci} (local machine).
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
