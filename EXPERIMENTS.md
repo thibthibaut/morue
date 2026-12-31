@@ -608,3 +608,24 @@ Clean monotonic separation. Naive inversions disagree (≈1774 /
 ≈2246 / ≈2364) — the SF UCI_Elo scale is confirmed uncalibrated
 (compressed at both ends); **winrate curves are the reportable
 metric, Elo inversions are ballparks only**.
+
+### Build-profile optimization measurement (2026-12-31, local arm64)
+
+User request: "consider optimized rust builds to use the full power of
+the pc". Measured A/B on bench --depth 8 (7 positions), all variants
+verified to produce IDENTICAL nodes+scores (semantics preserved):
+
+| profile | aggregate nps vs release-default |
+|---|---|
+| V0 release-default (current) | 1.00x (reference) |
+| V1 lto=thin + codegen-units=1 | ~+3-5% on big positions, within noise |
+| V2 lto=fat + codegen-units=1 | neutral-to-worse (startpos −16%) |
+| V3 V1 + target-cpu=native | within noise; same-binary rerun varies ±5-8% |
+
+Conclusion: **wash on this crate** — single-crate, scalar integer
+code gives LLVM little cross-crate LTO work; timing noise (±5-8%)
+dominates. Decision: keep release-default for protocol consistency
+(metrics.csv build column stays `release-default`); the real
+performance wins are algorithmic (E3-perf: 1.7-2.9x). Optional
+retest on pookie x86_64 queued (different uarch, cheap: build+bench).
+Negative result logged for the paper's honesty.
