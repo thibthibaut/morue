@@ -49,6 +49,22 @@ const NULL_PATH_MARKER: u64 = 0x4E55_4C4C_4D4F_5645; // "NULLMOVE"
 // The 50-move rule: 100 halfmoves without a pawn move or capture.
 pub(crate) const FIFTY_MOVE_LIMIT: u32 = 100;
 
+// Aspiration windows (E3-b): from the second iterative-deepening
+// iteration on, the root is searched with a narrow window centered on
+// the previous iteration's score, +/- ASPIRATION_DELTA centipawns,
+// instead of the full (-INF, INF). A fail low/high widens the failing
+// side past the observed bound and re-searches; the delta grows by
+// ASPIRATION_WIDEN_FACTOR on each fail-out. After
+// ASPIRATION_MAX_RESEARCHES widened re-searches the search falls back
+// to the full window, which is always exact. Only exact results
+// (score strictly inside the window) are accepted, so aspiration
+// never changes the returned score or best move: it spends extra
+// nodes on fail-outs and saves the nodes a narrow window prunes when
+// it holds.
+const ASPIRATION_DELTA: i32 = 25;
+const ASPIRATION_WIDEN_FACTOR: i32 = 2;
+const ASPIRATION_MAX_RESEARCHES: u32 = 3;
+
 // The result of a search: the best move from the last fully completed
 // depth, its score, and statistics.
 #[derive(Debug)]
@@ -93,6 +109,32 @@ pub fn search_with_tt(
     stop: Option<&AtomicBool>,
     tt: &mut TranspositionTable,
 ) -> SearchResult {
+    search_impl(board, eval, max_depth, time_limit, stop, tt, true)
+}
+
+// Test-only reference: the same iterative-deepening search with
+// aspiration disabled (full window at every iteration). Tests check
+// the aspiration search against this for byte-identical scores and
+// best moves.
+#[cfg(test)]
+pub(crate) fn search_full_window(
+    board: &Board,
+    eval: &dyn Evaluate,
+    max_depth: u32,
+) -> SearchResult {
+    let mut tt = TranspositionTable::new();
+    search_impl(board, eval, max_depth, None, None, &mut tt, false)
+}
+
+fn search_impl(
+    board: &Board,
+    eval: &dyn Evaluate,
+    max_depth: u32,
+    time_limit: Option<Duration>,
+    stop: Option<&AtomicBool>,
+    tt: &mut TranspositionTable,
+    aspiration: bool,
+) -> SearchResult {
     let mut searcher = Searcher {
         eval,
         deadline: time_limit.map(|limit| Instant::now() + limit),
@@ -112,7 +154,16 @@ pub fn search_with_tt(
         // Try the previous iteration's best move first: the main
         // strength benefit of iterative deepening
         let preferred = best.map(|(m, _)| m);
-        match searcher.root(board, depth, preferred) {
+        // Aspiration: from the second iteration on, search a narrow
+        // window around the previous score. The first iteration has
+        // no previous score and uses the full window.
+        let result = match best {
+            Some((_, prev_score)) if aspiration => {
+                searcher.root_aspiration(board, depth, preferred, prev_score)
+            }
+            _ => searcher.root(board, depth, preferred, -INF, INF),
+        };
+        match result {
             Some((m, score)) => {
                 best = Some((m, score));
                 completed_depth = depth;
@@ -169,10 +220,28 @@ struct Searcher<'a> {
 }
 
 impl Searcher<'_> {
-    // Search the root position at the given depth, returning the best
-    // move and its score. Returns None when there are no legal moves
-    // or when the time limit interrupts the search.
-    fn root(&mut self, board: &Board, depth: u32, preferred: Option<Move>) -> Option<(Move, i32)> {
+    // Search the root position at the given depth with the window
+    // (alpha, beta), returning the best move and its score. Returns
+    // None when there are no legal moves or when the time limit
+    // interrupts the search.
+    //
+    // The returned score is exact only when it lies strictly inside
+    // the window: a score <= alpha is an upper bound (fail low: no
+    // move beat the original alpha) and a score >= beta is a lower
+    // bound (fail high: the search cut off at the first move beating
+    // beta). The caller must re-search with a wider window on a
+    // fail-out; only an exact score may be reported as the iteration's
+    // result. TT stores follow the same rule — a fail-out stores its
+    // bound with the matching flag, never as exact — so a failed
+    // aspiration search cannot poison the table with a wrong bound.
+    fn root(
+        &mut self,
+        board: &Board,
+        depth: u32,
+        preferred: Option<Move>,
+        mut alpha: i32,
+        beta: i32,
+    ) -> Option<(Move, i32)> {
         let mut moves = board.generate_legal_moves();
         if moves.is_empty() {
             return None;
@@ -182,15 +251,21 @@ impl Searcher<'_> {
         let tt_best = self.tt.probe(board.key()).and_then(|e| e.best);
         prioritize(&mut moves, &[tt_best, preferred]);
 
+        let alpha_orig = alpha;
         let mut best: Option<(Move, i32)> = None;
-        let mut alpha = -INF;
         for m in moves {
             let child = board.make_move(&m);
             self.path.push(child.key());
-            let score = -self.negamax(&child, depth - 1, 1, -INF, -alpha, true);
+            let score = -self.negamax(&child, depth - 1, 1, -beta, -alpha, true);
             self.path.pop();
             if self.stopped {
                 return None;
+            }
+            if score >= beta {
+                // Fail high: only a lower bound is established
+                self.tt
+                    .store(board.key(), depth, beta, Flag::Lower, Some(m), 0);
+                return Some((m, beta));
             }
             let better = match best {
                 None => true,
@@ -203,10 +278,63 @@ impl Searcher<'_> {
                 alpha = score;
             }
         }
-        if let Some((m, score)) = best {
-            self.tt.store(board.key(), depth, score, Flag::Exact, Some(m), 0);
+        if alpha > alpha_orig {
+            // A move raised alpha above the original window: the score
+            // is exact (it also lies below beta, or we would have cut
+            // off above)
+            if let Some((m, score)) = best {
+                self.tt
+                    .store(board.key(), depth, score, Flag::Exact, Some(m), 0);
+            }
+        } else {
+            // Fail low: no move beat the original alpha, so the search
+            // established only an upper bound
+            self.tt
+                .store(board.key(), depth, alpha_orig, Flag::Upper, None, 0);
         }
         best
+    }
+
+    // Search the root with aspiration windows around the previous
+    // iteration's score: start at prev_score +/- ASPIRATION_DELTA,
+    // widen the failing side past the observed bound on every
+    // fail-out (the delta grows by ASPIRATION_WIDEN_FACTOR), and fall
+    // back to the full window once ASPIRATION_MAX_RESEARCHES widened
+    // re-searches have failed. The window only grows, so the true
+    // score is never excluded; only exact results are returned, which
+    // makes the answer identical to a full-window search.
+    fn root_aspiration(
+        &mut self,
+        board: &Board,
+        depth: u32,
+        preferred: Option<Move>,
+        prev_score: i32,
+    ) -> Option<(Move, i32)> {
+        let mut delta = ASPIRATION_DELTA;
+        let mut alpha = prev_score.saturating_sub(delta).max(-INF);
+        let mut beta = prev_score.saturating_add(delta).min(INF);
+        let mut attempt = 0;
+        loop {
+            // The widened re-searches are exhausted: the full window
+            // is always exact, so this is the last search
+            if attempt > ASPIRATION_MAX_RESEARCHES {
+                alpha = -INF;
+                beta = INF;
+            }
+            let (m, score) = self.root(board, depth, preferred, alpha, beta)?;
+            if score > alpha && score < beta {
+                // Exact: strictly inside the window
+                return Some((m, score));
+            }
+            attempt += 1;
+            // Widen the failing side past the observed bound
+            if score <= alpha {
+                alpha = score.saturating_sub(delta).max(-INF);
+            } else {
+                beta = score.saturating_add(delta).min(INF);
+            }
+            delta = delta.saturating_mul(ASPIRATION_WIDEN_FACTOR);
+        }
     }
 
     // Negamax with alpha-beta pruning. The returned score is from the

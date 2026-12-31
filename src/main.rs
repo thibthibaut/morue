@@ -1713,6 +1713,82 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_search_aspiration_identity() {
+        // Aspiration with re-search on every fail-out is exact: at
+        // every fixed depth the score and best move must be identical
+        // to the full-window search (search_full_window). This is the
+        // correctness proof for the aspiration window logic — a fail
+        // low/high that is not re-searched, or a wrong bound stored to
+        // the TT, shows up here as a score or best-move mismatch.
+        // Positions cover quiet middlegames, tactics, a horizon
+        // stalemate, mate scores (KRK, mate in two) and a pawn
+        // endgame, so both fail-low and fail-high widenings and the
+        // mate-score windows are exercised.
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 0 1",
+            "7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1",
+            "1R6/8/8/8/8/7k/4K3/8 w - - 0 1",
+            "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1",
+            "4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1",
+            "k7/8/8/2K5/8/8/8/7R w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            for depth in 1..=5 {
+                let aspirated = search(&board, &BasicEval, depth, None, None);
+                let full = search_full_window(&board, &BasicEval, depth);
+                assert_eq!(
+                    aspirated.best_move, full.best_move,
+                    "best move must match full-window search: {fen} depth {depth}"
+                );
+                assert_eq!(
+                    aspirated.score, full.score,
+                    "score must match full-window search: {fen} depth {depth}"
+                );
+                assert_eq!(
+                    aspirated.depth, full.depth,
+                    "completed depth must match: {fen} depth {depth}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_search_aspiration_reduces_nodes() {
+        // The point of aspiration: a narrow root window prunes more,
+        // so the same exact result costs fewer nodes. Summed over
+        // several positions at a fixed depth the aspiration search
+        // must come out ahead (single positions can regress when a
+        // fail-out forces re-searches; the aggregate may not).
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 0 1",
+            "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1",
+            "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 1",
+        ];
+        let mut aspirated_nodes = 0;
+        let mut full_nodes = 0;
+        // Measured at depth 6 with delta 25 / x2 widening: aggregate
+        // 1354915 aspiration vs 1474270 full-window nodes (-8.1%).
+        // Single positions can regress (startpos 71754 vs 63444) when
+        // fail-outs cost more than the narrow window saves; the
+        // aggregate is what the assertion pins. Re-measure if the
+        // genes change.
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            aspirated_nodes += search(&board, &BasicEval, 6, None, None).nodes;
+            full_nodes += search_full_window(&board, &BasicEval, 6).nodes;
+        }
+        assert!(
+            aspirated_nodes < full_nodes,
+            "aspiration must save nodes in aggregate: {aspirated_nodes} vs {full_nodes}"
+        );
+    }
+
     // ---- UCI ----
 
     #[test]
