@@ -65,47 +65,88 @@ the engine. The engine binary speaks UCI for local testing and lichess.
       claims), phantom ep hashing (safe direction), null-move
       verification search, KING_TABLE endgame conversion (eval work)
 
-## Phase 5 — Neural evaluation (BNN — DRAFT, under discussion; revisit after 4.5)
+## Phase 5 — Heuristic Learning evaluation (pivot: BNN killed)
 
-Binary neural network: binary weights and activations, XNOR+popcount
-inference in zero-dep Rust (`u64::count_ones`), weights exported as a
-plain bit file. Chosen for inference speed (~BasicEval) and tiny
-weights. Training uses the straight-through estimator.
+Rationale: after reading "Beating Neural Nets with Code"
+(trinkle23897.github.io/beating-neural-nets), we drop the BNN/ES plan.
+Heuristic Learning (HL) = the feedback signal edits the evaluation
+**code** directly (no neural net, no gradient descent); the coding
+agent is the intelligence source. morue's simple, explicit eval code
+(Piece-Square Tables + material in `eval.rs`) is exactly the kind of
+policy HL edits well. Strength evidence so far: Phase 4.5 search
+improvements (TT/killers/null-move) left fixed-depth scores identical
+to Phase 4 — the eval, not the search, is the bottleneck.
 
-- [ ] Input spec: 12 bitboards × 64 bits (piece placement) + 4
-      castling bits = 772 bits, canonicalized to the side-to-move
-      perspective (vertical mirror + color swap when Black to move) —
-      the net is then exactly color-symmetric, the side-to-move bit is
-      implicit, and the output is centipawns from the side to move
-- [ ] Binary MLP hidden layers (772 → 1024 → 1024, sign activations);
-      each neuron = 2·popcount(XNOR(w, x)) − n + bias, pure integer ops
-- [ ] Output: popcount readout — W binary output weights, agreement
-      count A ∈ [0, W] maps linearly to centipawns
-      (cp = (A − W/2) × SCALE, SCALE ≈ 2, W = 2048 → range ±2048 cp at
-      2cp granularity); mate scores stay in the search, never from the
-      net; fallback if training struggles: small i8 head
-- [ ] `NeuralEval` implementing the `Evaluate` trait (White-perspective
-      adapter: negate when Black to move); weights loaded from a plain
-      file; bitboard extraction from the 64-square array in ~30 lines
-- [ ] Training data: lichess cloud evals (database.lichess.org/#evals)
-      — JSONL rows {fen, line, depth, knodes, cp, mate}; cp is
-      White-perspective centipawns = our Evaluate signature. Stream +
-      sample a subset (1–5M positions), dedup by FEN, keep depth ≥ 30,
-      exclude mate rows, clamp cp to the ±2048 readout range; FENs
-      have 4 fields — append " 0 1" for our strict from_fen. Commit a
-      tiny sampled fixture for reproducible tests; full data gitignored
-- [ ] Offline Python training pipeline (uv): FEN → bitboards via
-      python-chess, BNN training with straight-through estimator,
-      label mapping cp ↔ popcount count
-- [ ] Latent-space ES fine-tune: real-valued latent genome, Gaussian
-      perturbation, binarize via sign() only for play; fitness = match
-      harness (tools/match.py) results; init strategy configurable —
-      supervised init from the lichess evals (default) vs
-      curriculum-ES from scratch (gremlins → BasicEval → past
-      champions → self-play, the no-existing-data track); tiny
-      supervised smoke test first to validate the pipeline end-to-end
-- [ ] Validation: BasicEval vs NeuralEval head-to-head ELO via the
-      match harness; champion ELO tracked across ES generations
+**All experiments are logged in EXPERIMENTS.md (+ experiments.jsonl
+machine-readable mirror) — required reading for the planned HL paper.**
+
+Measurement loops:
+- **Fast loop (dense, cheap, on pookie)**: held-out MAE of BasicEval
+  vs lichess cloud-eval cp labels + worst-error inspection → heuristic
+  backlog. Both are White-perspective centipawns, so the comparison is
+  direct.
+- **Slow loop (ground truth, periodic)**: winrate vs Stockfish at
+  fixed skill levels (~/bin/sf on pookie, Stockfish 19) + gremlin
+  matches via tools/match.py.
+- **Ship rule**: an eval edit stays only if held-out MAE improves AND
+  slow-loop winrate does not regress.
+
+- [x] Baseline measurement (DONE on pookie, commit 7484ecb binary):
+      streamed the full 21 GiB lichess_db_eval.jsonl.zst (418,731,891
+      rows, 60.9M qualified), reservoir-sampled 60k, split by
+      md5(fen)%5==0 → 47,948 dev / 12,052 heldout, then cleaned:
+      see hygiene rules below. Pipeline: sample on pookie
+      (~/hl_measure.py, pure stdlib) → clean locally
+      (`uv run --with python-chess`, legality oracle) → MAE on pookie
+      (`moruesec --eval` batch mode).
+- [x] Data hygiene rules (discovered empirically, all verified against
+      the raw dump):
+      1. label = deepest eval entry with a "cp" key, depth >= 30
+      2. exclude "mate"-key labels
+      3. exclude |cp| > 2000 — the dump encodes forced mates as
+         cp=±20000 AND tablebase/forced wins as large cp (15265,
+         10038, even -6004 on lines that deeper entries prove as
+         mate); a static eval cannot express them. Post-filtering the
+         reservoir sample is statistically valid (unbiased subsample).
+      4. exclude statically illegal positions (python-chess
+         is_valid(): fantasy analysis-board FENs, bad castling
+         rights, too many pieces) — ~0.6% of sample
+      5. residual noise accepted: statically-legal but absurd
+         positions (~1-4%, e.g. color-swapped setups with sf=0
+         labels). The sample is FIXED, so MAE stays comparable
+         across eval edits; triage fantasy FENs manually in the
+         worst-error backlog. Material-vs-label mismatch is NOT a
+         junk filter (real tactics compensate material).
+- [x] **BASELINE (commit 7484ecb, BasicEval): held-out MAE = 140.3 cp**
+      (n=11,694; median 81, p90 350, max 3325). Dev MAE = 139.6 cp
+      (n=46,553) — splits agree, sample is representative.
+      By piece count: >=20 pieces 123.1 cp, 10-19 pieces 142.8 cp,
+      **<10 pieces 160.5 cp (endgames are the weakest — first
+      heuristic target: king activity, passed pawns, tapered eval)**.
+      Logs on pookie: ~/mae_heldout_baseline.log, ~/mae_dev_baseline.log.
+      Note: MAE has an irreducible floor — labels come from depth-30+
+      search (tactics), our output is static; the metric is a
+      directional proxy, not an absolute target.
+- [ ] Fast loop iteration 1..N: pick worst-error category from the
+      backlog, edit eval.rs (e.g. tapered PSTs, king safety terms,
+      bishop pair, passed pawns), re-measure held-out MAE, keep or
+      revert per ship rule. Log each experiment (change, MAE before/
+      after) in this section.
+- [ ] Slow loop: baseline winrate vs Stockfish skill levels (e.g.
+      0/5/10/15/20) at fixed movetime via tools/match.py; re-run
+      periodically and after each accepted fast-loop change.
+- [ ] Deferred (discussed, not now): --bench forward-pass
+      microbenchmark gate; harness upgrades (--jobs parallel games,
+      two-binary mode, fixed-depth games, ELO with confidence
+      intervals); increment-aware time management (winc/binc ignored
+      in parse_go); BNN dimension sizing (moot — BNN killed).
+
+Rejected alternatives (discussed, kept for the record): binary neural
+network eval with XNOR+popcount inference; evolution strategies (ES)
+vs genetic algorithms (GA) for weight search — ES in latent space was
+ favored for real-valued genomes but moot now; fully binary input
+stack of bitboards; supervised-only vs full-RL training data. The
+lichess cloud-eval dataset is retained as the fast-loop label source.
 
 ## Phase 6 — Publish on lichess
 
