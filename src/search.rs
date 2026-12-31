@@ -336,31 +336,63 @@ impl Searcher<'_> {
         }
 
         let in_check = is_in_check(board);
-        let mut moves = board.generate_legal_moves();
-        if moves.is_empty() {
-            // Checkmate or stalemate
-            return if in_check { mated_score(ply) } else { 0 };
-        }
-        if is_draw(board, &self.path) {
-            return 0;
-        }
-        if ply >= MAX_PLY {
-            // Safety cap below the terminal check, so a mate is never
-            // mis-scored as a static eval
-            return evaluate_side_to_move(board, self.eval);
-        }
-
+        let mut moves: Vec<Move>;
         if !in_check {
-            // Stand pat: doing nothing is an option when not in check
+            // Variant C (exactness-preserving perf fix). Cheap checks
+            // before move gen; the early stand-pat cutoff is taken only
+            // when beta <= 0, where the returned bound stays valid even
+            // at a stalemate position (true score 0 >= beta). When
+            // beta > 0 the old exact order is kept (legal gen + terminal
+            // check before any cutoff), because a cutoff there could
+            // return an invalid bound at a stalemate. Captures-only gen
+            // with a full-gen terminal fallback keeps stalemate exact on
+            // the no-cutoff path. MAX_PLY nodes do a full gen first
+            // (rare) so the terminal check stays exact there too.
+            if is_draw(board, &self.path) {
+                return 0;
+            }
+            if ply >= MAX_PLY {
+                // Rare path: pay the full gen to keep the terminal
+                // check exact at the ply cap (old behavior).
+                if board.generate_legal_moves().is_empty() {
+                    return 0; // stalemate
+                }
+                return evaluate_side_to_move(board, self.eval);
+            }
             let stand_pat = evaluate_side_to_move(board, self.eval);
             if stand_pat >= beta {
-                return beta;
+                if beta <= 0 {
+                    return beta; // sound early cutoff (bound valid at stalemate)
+                }
+                if board.generate_legal_moves().is_empty() {
+                    return 0; // stalemate: exact terminal check first
+                }
+                return beta; // old behavior: cutoff after terminal check
             }
             if stand_pat > alpha {
                 alpha = stand_pat;
             }
-            // Only captures and promotions are searched when not in check
-            moves.retain(|m| board.is_capture(m) || m.promotion().is_some());
+            moves = board.generate_legal_captures();
+            if moves.is_empty() {
+                if board.generate_legal_moves().is_empty() {
+                    return 0; // stalemate: exact terminal check preserved
+                }
+                return alpha;
+            }
+        } else {
+            moves = board.generate_legal_moves();
+            if moves.is_empty() {
+                // Checkmate or stalemate
+                return if in_check { mated_score(ply) } else { 0 };
+            }
+            if is_draw(board, &self.path) {
+                return 0;
+            }
+            if ply >= MAX_PLY {
+                // Safety cap below the terminal check, so a mate is never
+                // mis-scored as a static eval
+                return evaluate_side_to_move(board, self.eval);
+            }
         }
 
         order_moves(board, &mut moves, &[None, None]);

@@ -170,6 +170,16 @@ impl Board {
             .collect()
     }
 
+    // FIX EXPERIMENT: legal captures and promotions only, legality-checked
+    // only for those. What quiescence needs when not in check.
+    pub fn generate_legal_captures(&self) -> Vec<Move> {
+        self.generate_pseudo_legal_moves()
+            .into_iter()
+            .filter(|m| self.is_capture(m) || m.promotion().is_some())
+            .filter(|m| self.is_legal_move(m))
+            .collect()
+    }
+
     // Check whether a pseudo-legal move is legal, i.e. does not leave
     // the king in check
     fn is_legal_move(&self, m: &Move) -> bool {
