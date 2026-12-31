@@ -223,7 +223,35 @@ new baseline running with ladder 1320/1800/2500/full × 20 games @100ms
 (~/hl-logs/sf_baseline_elo.log). Lesson logged for the paper: validate
 measurement harnesses against implausible results before trusting them.
 
+### Slow-loop baseline (2026-12-31, commit 8f609a2 = pre-H1 BasicEval)
+
+morue vs Stockfish 19, 20 games per level, alternating colors, 100 ms
+movetime both sides, python-chess referee (tools/match.py
+--opponent-elo). Log: pookie ~/hl-logs/sf_baseline_elo.log.
+
+| Opponent | Score | Win % |
+|---|---|---|
+| SF UCI_Elo 1320 | 19.5/20 | 97.5% |
+| SF UCI_Elo 1800 | 7.5/20 | 37.5% |
+| SF UCI_Elo 2500 | 1.5/20 | 7.5% |
+| SF full strength | 0/20 | 0% |
+
+Monotonic curve; rough logistic estimate puts morue at ~1700–1900 Elo
+at 100 ms/move (n=20 per level, wide CIs — treat as indicative).
+H1 post-merge slow-loop verification vs Elo 1800/2500 running
+(~/hl-logs/h1_slowloop.log); revert H1 if it regresses vs these
+baseline numbers.
+
 ### E<n> — <short title>
+- Date:
+- Commit: (engine binary measured)
+- Hypothesis:
+- Change: (files/functions, diff summary)
+- Fast loop: heldout MAE x → y (dev: x → y); buckets: ...
+- Slow loop: winrate vs SF level L at fixed movetime: x% → y%
+- Decision: keep / revert (ship rule applied)
+- Artifacts: (log paths)
+- Notes: (include negative results)
 - Date:
 - Commit: (engine binary measured)
 - Hypothesis:
