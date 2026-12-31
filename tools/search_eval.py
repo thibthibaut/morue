@@ -177,7 +177,8 @@ def cmd_mae(args):
     t0 = time.time()
     try:
         for i, (fen, label) in enumerate(rows):
-            eng.new_game()
+            if not args.no_reset:
+                eng.new_game()
             res = eng.search(fen, movetime_ms=args.movetime)
             if res["mate"] is not None or res["score_cp"] is None:
                 mates += 1
@@ -194,8 +195,9 @@ def cmd_mae(args):
     finally:
         eng.close()
     n = len(ours)
+    mode = "no-reset" if args.no_reset else "reset-per-position"
     print(f"\n=== search-eval over {n} positions "
-          f"({mates} mate-scored skipped) @ {args.movetime}ms ===")
+          f"({mates} mate-scored skipped) @ {args.movetime}ms [{mode}] ===")
     if labels and len(labels) == n:
         mae = sum(abs(o - l) for o, l in zip(ours, labels)) / n
         dec = [(o, l) for o, l in zip(ours, labels) if abs(l) >= 100]
@@ -242,6 +244,10 @@ def main():
         if name == "mae":
             p.add_argument("--tsv", required=True, help="fen\tcp per line (or plain FENs)")
             p.add_argument("--limit", type=int, default=0)
+            p.add_argument("--no-reset", action="store_true",
+                           help="skip ucinewgame between positions: TT and any learned "
+                                "tables (e.g. corrhist) carry over. Measures cross-position "
+                                "persistence; NOT comparable to the standard reset run.")
         else:
             p.add_argument("--depth", type=int, default=0,
                            help="fixed depth instead of movetime")
