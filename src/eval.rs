@@ -18,10 +18,11 @@ pub struct BasicEval;
 impl Evaluate for BasicEval {
     fn evaluate(&self, board: &Board) -> i32 {
         let mut score = 0;
+        let phase = game_phase(board);
         for (square, piece) in board.pieces.iter().enumerate() {
             if let Some(p) = piece {
-                let value =
-                    material_value(p.kind) + piece_square_value(p.kind, square as i32, p.color);
+                let value = material_value(p.kind)
+                    + piece_square_value(p.kind, square as i32, p.color, phase);
                 score += match p.color {
                     Color::White => value,
                     Color::Black => -value,
@@ -47,28 +48,66 @@ fn material_value(kind: Kind) -> i32 {
     }
 }
 
+// Game phase: the total non-pawn material on the board, both colors.
+// Pawns and kings never count. Used to taper the king table between
+// its middlegame and endgame forms (see tapered_king_value).
+fn game_phase(board: &Board) -> i32 {
+    let mut phase = 0;
+    for piece in board.pieces.iter().flatten() {
+        phase += match piece.kind {
+            Kind::Pawn | Kind::King => 0,
+            _ => material_value(piece.kind),
+        };
+    }
+    phase
+}
+
 // The piece-square bonus of a piece of the given kind and color on the
 // given square. The tables are written from White's perspective, one row
 // per rank starting at rank 8 (like a printed board diagram). A white
 // piece on square s reads the table at the vertically mirrored square
 // s ^ 56; a black piece reads it at s directly, because its mirror image
-// is the white square the table describes.
+// is the white square the table describes. The king table is tapered by
+// the game phase (see tapered_king_value); every other table is phase
+// independent.
 // square must be a valid board square (0..64); the only caller iterates
 // the board's squares.
-fn piece_square_value(kind: Kind, square: i32, color: Color) -> i32 {
-    let table = match kind {
-        Kind::Pawn => &PAWN_TABLE,
-        Kind::Knight => &KNIGHT_TABLE,
-        Kind::Bishop => &BISHOP_TABLE,
-        Kind::Rook => &ROOK_TABLE,
-        Kind::Queen => &QUEEN_TABLE,
-        Kind::King => &KING_TABLE,
-    };
+fn piece_square_value(kind: Kind, square: i32, color: Color, phase: i32) -> i32 {
     let index = match color {
         Color::White => square ^ 56,
         Color::Black => square,
-    };
-    table[index as usize]
+    } as usize;
+    match kind {
+        Kind::Pawn => PAWN_TABLE[index],
+        Kind::Knight => KNIGHT_TABLE[index],
+        Kind::Bishop => BISHOP_TABLE[index],
+        Kind::Rook => ROOK_TABLE[index],
+        Kind::Queen => QUEEN_TABLE[index],
+        Kind::King => tapered_king_value(index, phase),
+    }
+}
+
+// Non-pawn material (both colors) at which the king table is fully
+// middlegame again: a queen plus three rooks (2_400 cp), about 37% of
+// the starting position's 6_400 cp of non-pawn material. Below it the
+// endgame table fades in linearly, and at phase 0 (bare kings and
+// pawns only) it applies exactly. King activity only pays once
+// material is genuinely scarce, so the middlegame table stays
+// dominant through the middlegame.
+const KING_TAPER_CAP: i32 = 2_400;
+
+// The tapered king bonus: interpolate between the middlegame table
+// (king safety: stay back) and the endgame table (king activity:
+// centralize) by the game phase. phase >= KING_TAPER_CAP yields the
+// middlegame table exactly and phase == 0 the endgame table exactly;
+// in between the division truncates toward zero.
+fn tapered_king_value(index: usize, phase: i32) -> i32 {
+    let middlegame = KING_TABLE_MIDDLEGAME[index];
+    if phase >= KING_TAPER_CAP {
+        return middlegame;
+    }
+    let endgame = KING_TABLE_ENDGAME[index];
+    (middlegame * phase + endgame * (KING_TAPER_CAP - phase)) / KING_TAPER_CAP
 }
 
 // Piece-square tables from the Chess Programming Wiki "Simplified
@@ -128,7 +167,18 @@ const QUEEN_TABLE: [i32; 64] = [
     -20, -10, -10,  -5,  -5, -10, -10, -20,
 ];
 
-const KING_TABLE: [i32; 64] = [
+// King piece-square tables, written from White's perspective, rank 8
+// first. The middlegame table is the original Simplified Evaluation
+// Function king table: it rewards keeping the king back. The endgame
+// table instead rewards centralization — a small bonus on the central
+// squares and their neighbors, zero elsewhere — because an active king
+// is strong once little material remains. The endgame table is rank-
+// and file-symmetric (centralization does not depend on the home
+// rank); the middlegame table deliberately is NOT rank-symmetric —
+// king safety means staying back, which is its entire purpose. The
+// endgame bonuses are deliberately mild: large swings added noise on
+// drawn endgames (see the E1-H1 experiment log).
+const KING_TABLE_MIDDLEGAME: [i32; 64] = [
     -30, -40, -40, -50, -50, -40, -40, -30,
     -30, -40, -40, -50, -50, -40, -40, -30,
     -30, -40, -40, -50, -50, -40, -40, -30,
@@ -137,4 +187,15 @@ const KING_TABLE: [i32; 64] = [
     -10, -20, -20, -20, -20, -20, -20, -10,
      20,  20,   0,   0,   0,   0,  20,  20,
      20,  30,  10,   0,   0,  10,  30,  20,
+];
+
+const KING_TABLE_ENDGAME: [i32; 64] = [
+     0,   0,   0,   0,   0,   0,   0,   0,
+     0,   0,   0,   0,   0,   0,   0,   0,
+     0,   0,   5,   5,   5,   5,   0,   0,
+     0,   0,   5,  10,  10,   5,   0,   0,
+     0,   0,   5,  10,  10,   5,   0,   0,
+     0,   0,   5,   5,   5,   5,   0,   0,
+     0,   0,   0,   0,   0,   0,   0,   0,
+     0,   0,   0,   0,   0,   0,   0,   0,
 ];
