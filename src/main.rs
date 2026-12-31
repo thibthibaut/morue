@@ -1713,6 +1713,72 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_search_futility_pruning_keeps_score_and_cuts_nodes() {
+        // Futility pruning (E4-d: frontier quiet moves skipped when
+        // static eval + margin <= alpha) must leave fixed-depth scores
+        // unchanged while cutting nodes. Measured before/after at the
+        // kept margin: kiwipete d5 205,053 -> 105,231 nodes, cp75 both.
+        // The node bound is one-sided on purpose: an exact node pin
+        // would break under siblings' ordering genes (E4-b history
+        // changes node counts); the score pins below are what catch
+        // the margin cliff. Re-measure if the eval or ordering change.
+        let board = Board::from_fen(
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        )
+        .unwrap();
+        let result = search(&board, &BasicEval, 5, None, None);
+        assert_eq!(result.score, 75, "futility pruning must not shift the score");
+        assert!(
+            result.nodes < 205_053,
+            "futility pruning must cut nodes; got {}",
+            result.nodes
+        );
+        // Margin-cliff pins (E4-d review F4): at margin 25 these
+        // drift (startpos cp15/g1f3, bookexit1 cp40), so this test
+        // goes red one notch below the kept margin.
+        let startpos = Board::from_fen(STARTPOS_FEN).unwrap();
+        let result = search(&startpos, &BasicEval, 6, None, None);
+        assert_eq!(result.score, 0, "startpos d6 score must stay cp0");
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&startpos, 1, 18, None)), // b1c3
+            "startpos d6 best move must stay b1c3"
+        );
+        let bookexit1 = Board::from_fen(
+            "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1",
+        )
+        .unwrap();
+        let result = search(&bookexit1, &BasicEval, 6, None, None);
+        assert_eq!(result.score, 35, "bookexit1 d6 score must stay cp35");
+    }
+
+    #[test]
+    fn test_search_futility_never_prunes_a_draw() {
+        // F1 regression (E4-d review): futility pruning must not skip
+        // a quiet move whose child scores 0 as a draw. White is lost
+        // (Q+R vs K+P) but the halfmove clock is 97, so any king move
+        // reaches the 50-move rule and draws, while the pawn move
+        // resets the clock and loses. Baseline (python-chess-verified
+        // draw line): cp0 with h1h2 at d3/d4/d5. Unguarded futility
+        // pruned the king move at the frontier and returned
+        // cp-904/a2b3 at d3/d4; the draw guard must reproduce the
+        // baseline behavior.
+        let board = Board::from_fen("3q2k1/8/8/8/8/1r6/P7/7K w - - 97 1").unwrap();
+        for depth in [3u32, 4, 5] {
+            let result = search(&board, &BasicEval, depth, None, None);
+            assert_eq!(
+                result.score, 0,
+                "the 50-move draw must be found at depth {depth}"
+            );
+            assert_eq!(
+                result.best_move,
+                Some(find_move(&board, 7, 15, None)), // h1h2
+                "the drawing king move must be found at depth {depth}"
+            );
+        }
+    }
+
     // ---- UCI ----
 
     #[test]

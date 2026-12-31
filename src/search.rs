@@ -40,6 +40,36 @@ const CLOCK_CHECK_NODES: u64 = 4096;
 const NULL_MOVE_MIN_DEPTH: u32 = 3;
 const NULL_MOVE_REDUCTION: u32 = 2;
 
+// Futility pruning: at frontier nodes, a quiet move cannot raise alpha
+// when the static evaluation plus a margin is already at or below
+// alpha — even a small material gain would not change the fail-low.
+// Guards: never in check (all evasions searched), never captures or
+// promotions, and never a move that gives check (verified on the
+// child position, so mate threats survive). Heuristic.
+const FUTILITY_MAX_DEPTH: u32 = 2;
+// Half a pawn (pawn = 100cp in the eval), scaled by remaining depth:
+// 50cp at depth 1, 100cp at depth 2. Measured sweep at fixed depth 6
+// (nodes vs reference, score drift): margin 200 -> -21.7% clean,
+// 150 -> -26.7% clean, 100 -> -30.9% clean, 50 -> -38.7% clean,
+// 25 -> -43.0% but score drift appears (startpos +15cp) — 50 is the
+// most aggressive drift-free setting on the bench suite. Re-validated
+// on a 30-position held-out set (fresh seed 20260101, see E4-LOG.md
+// addendum): margin 50 -> -47.2% @d6 / -43.5% @d7 nodes with zero
+// score/bestmove drift; margin 100 -> -37.9% / -36.6%, also clean.
+// The F1 draw guard below is required at every margin (margin alone
+// does not fix the draw trap).
+const FUTILITY_MARGIN: i32 = 50;
+
+// Stalemate guard for futility pruning (F1, E4-d review): a stalemate
+// child scores 0 via the terminal check, not via is_draw, so it needs
+// its own guard. A full legal move gen per prune candidate is too
+// costly in middlegame trees, so it is gated on a low total piece
+// count — stalemate requires a nearly immobilized side to move, and
+// low-material subtrees are small, so the expensive path is rare.
+// Residual risk: stalemate with more pieces on the board is not
+// guarded (none occurred on the bench suite or the held-out set).
+const STALEMATE_GUARD_MAX_PIECES: usize = 6;
+
 // Null-move positions are pushed onto the repetition path marked with
 // this constant: they never occurred in a real line, so they must not
 // count as repetition ancestors (a real key could otherwise collide
@@ -291,8 +321,60 @@ impl Searcher<'_> {
         prioritize(&mut moves, &[tt_best]);
 
         let mut best_move = None;
+        // Set when futility pruning skips a move: the node's result is
+        // then only a lower bound, which constrains what may be stored
+        // in the TT (see the store below)
+        let mut pruned_any = false;
+        // Lazily computed once per node, only when futility pruning
+        // first considers a move
+        let mut fut_in_check: Option<bool> = None;
+        let mut fut_stand_pat: Option<i32> = None;
+        // The enemy king square cannot change when we make a move
+        let mut fut_enemy_king: Option<Option<i32>> = None;
         for m in moves {
             let child = board.make_move(&m);
+            if depth <= FUTILITY_MAX_DEPTH
+                && !board.is_capture(&m)
+                && m.promotion().is_none()
+            {
+                let in_check = *fut_in_check.get_or_insert_with(|| is_in_check(board));
+                if !in_check {
+                    let stand_pat = *fut_stand_pat
+                        .get_or_insert_with(|| evaluate_side_to_move(board, self.eval));
+                    if stand_pat + FUTILITY_MARGIN * depth as i32 <= alpha {
+                        // Same gives-check test as is_in_check(&child),
+                        // with the king square cached per node
+                        let enemy_king = *fut_enemy_king.get_or_insert_with(|| {
+                            board.king_square(board.turn().opposite())
+                        });
+                        let gives_check = match enemy_king {
+                            Some(square) => child.is_square_attacked(square, board.turn()),
+                            None => false,
+                        };
+                        if !gives_check {
+                            // F1 draw guard (E4-d review): a quiet move
+                            // whose child scores 0 as a draw would raise
+                            // alpha to 0 whenever alpha < 0, so it must
+                            // never be pruned. Mirror the search's own
+                            // draw conditions on the child (is_draw plus
+                            // the terminal stalemate check): 50-move
+                            // rule, repetition, insufficient material,
+                            // stalemate. `path` still ends at the current
+                            // node here, and a move always changes the
+                            // key, so a full-path contains is exactly the
+                            // child's repetition test.
+                            let child_is_draw = child.halfmove_clock() >= FIFTY_MOVE_LIMIT
+                                || self.path.contains(&child.key())
+                                || child.has_insufficient_material()
+                                || is_stalemate_child(&child);
+                            if !child_is_draw {
+                                pruned_any = true;
+                                continue; // quiet move cannot raise alpha: pruned
+                            }
+                        }
+                    }
+                }
+            }
             self.path.push(child.key());
             let score = -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true);
             self.path.pop();
@@ -316,8 +398,17 @@ impl Searcher<'_> {
         }
         // Store only what the search established: an exact score when a
         // move raised alpha, an upper bound when none did. Alpha raised
-        // by the TT probe alone is not stored.
-        if best_move.is_some() {
+        // by the TT probe alone is not stored. When futility pruning
+        // skipped moves the result is only a lower bound (a pruned move
+        // could still raise alpha), so an exact or upper store would be
+        // unsound: store a lower bound when a move raised alpha, and
+        // nothing otherwise.
+        if pruned_any {
+            if best_move.is_some() {
+                self.tt
+                    .store(board.key(), depth, alpha, Flag::Lower, best_move, ply);
+            }
+        } else if best_move.is_some() {
             self.tt
                 .store(board.key(), depth, alpha, Flag::Exact, best_move, ply);
         } else if alpha <= alpha_orig {
@@ -477,6 +568,20 @@ pub(crate) fn is_draw(board: &Board, path: &[u64]) -> bool {
     }
     let key = board.key();
     path[..path.len().saturating_sub(1)].contains(&key)
+}
+
+// Is this position a stalemate (side to move has no legal moves)? The
+// caller (futility pruning's draw guard) has already established via
+// its gives-check test that the side to move is NOT in check, so an
+// empty legal move list means stalemate, which scores 0 through the
+// terminal check rather than through is_draw. Gated on a low total
+// piece count (see STALEMATE_GUARD_MAX_PIECES): a full legal move gen
+// per prune candidate is too costly in middlegame trees.
+fn is_stalemate_child(board: &Board) -> bool {
+    if board.pieces.iter().flatten().count() > STALEMATE_GUARD_MAX_PIECES {
+        return false;
+    }
+    board.generate_legal_moves().is_empty()
 }
 
 // Move the given priority moves to the front of the list, in order.
