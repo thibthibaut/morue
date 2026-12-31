@@ -629,3 +629,19 @@ dominates. Decision: keep release-default for protocol consistency
 performance wins are algorithmic (E3-perf: 1.7-2.9x). Optional
 retest on pookie x86_64 queued (different uarch, cheap: build+bench).
 Negative result logged for the paper's honesty.
+
+### E3 screens @200ms + gate chain launched (2026-12-31)
+
+MAE@200ms screens (2000 dev positions, reset-per-position, clean
+pookie window; reference main = 101.2 / rho 0.450 / sign 0.861):
+- E3-a LMR: 101.0 / 0.449 / 0.864 — neutral, PASS (A4 band).
+- E3-b aspiration: 102.2 / 0.446 / 0.861 — +1.0% MAE within the
+  SE-based band, PASS (neutral). Fixed-depth identity remains the
+  correctness proof; the gate decides strength.
+- E3-c corrhist: 102.2 / 0.452 standard; no-reset auxiliary 104.9 /
+  0.436. Target (MAE −3% OR Spearman +0.02) MISSED on both →
+  **REVERT per pre-registered rule** (branch e3-c preserved for
+  combination experiments). Implementer's low expectation confirmed.
+Gate chain launched on pookie (exclusive window):
+~/hl-logs/e3_gates_chain.log — e3-b gate (160 games @200ms) then
+e3-a gate, then a fresh canonical static MAE dev run.
