@@ -2221,6 +2221,105 @@ mod tests {
     }
 
     #[test]
+    fn test_make_unmake_round_trip() {
+        // make_move_inplace followed by unmake_move must restore the
+        // exact prior state (FEN covers pieces, turn, castling rights,
+        // en passant and both counters; key covers the Zobrist state)
+        // for every pseudo-legal move, across positions exercising
+        // castling, en passant, promotions, pins and checks
+        for fen in [
+            STARTPOS_FEN,
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+            "1r6/2P5/8/8/8/8/8/k6K w - - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1",
+            "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let mut scratch = board.clone();
+            for m in board.generate_pseudo_legal_moves() {
+                // Full make must match the clone-based make_move
+                let undo = scratch.make_move_inplace::<true>(&m);
+                assert_eq!(
+                    scratch.to_fen(),
+                    board.make_move(&m).to_fen(),
+                    "in-place make differs for {m:?} from {fen}"
+                );
+                assert_eq!(
+                    scratch.key(),
+                    board.make_move(&m).key(),
+                    "in-place key differs for {m:?} from {fen}"
+                );
+                scratch.unmake_move::<true>(&m, &undo);
+                assert_eq!(
+                    scratch.to_fen(),
+                    board.to_fen(),
+                    "unmake did not restore FEN for {m:?} from {fen}"
+                );
+                assert_eq!(
+                    scratch.key(),
+                    board.key(),
+                    "unmake did not restore key for {m:?} from {fen}"
+                );
+
+                // Pieces-only make (FULL=false, the legality-check
+                // path) must also unmake to the exact prior state
+                let undo = scratch.make_move_inplace::<false>(&m);
+                scratch.unmake_move::<false>(&m, &undo);
+                assert_eq!(
+                    scratch.to_fen(),
+                    board.to_fen(),
+                    "pieces-only unmake did not restore FEN for {m:?} from {fen}"
+                );
+                assert_eq!(
+                    scratch.key(),
+                    board.key(),
+                    "pieces-only unmake did not restore key for {m:?} from {fen}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_inplace_legal_gen_matches_clone_based() {
+        // The in-place legal generation (used by the search) must
+        // produce exactly the same moves, in the same order, as the
+        // clone-based public wrapper, on positions covering castling,
+        // en passant, promotions, pins and checks
+        for fen in [
+            STARTPOS_FEN,
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+            "1r6/2P5/8/8/8/8/8/k6K w - - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1",
+            // Pinned piece and in-check positions
+            "4k3/8/8/8/8/8/4R3/4K3 b - - 0 1",
+            "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1",
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let mut scratch = board.clone();
+            assert_eq!(
+                scratch.generate_legal_moves_inplace(),
+                board.generate_legal_moves(),
+                "in-place legal gen differs from {fen}"
+            );
+            // The in-place gen must leave the board unchanged
+            assert_eq!(scratch.to_fen(), board.to_fen(), "gen mutated board: {fen}");
+            assert_eq!(scratch.key(), board.key(), "gen mutated key: {fen}");
+            let mut scratch = board.clone();
+            assert_eq!(
+                scratch.generate_legal_captures_inplace(),
+                board.generate_legal_captures(),
+                "in-place capture gen differs from {fen}"
+            );
+            assert_eq!(scratch.to_fen(), board.to_fen(), "capture gen mutated: {fen}");
+        }
+    }
+
+    #[test]
     fn test_insufficient_material() {
         assert!(
             Board::from_fen("7k/8/8/8/8/8/8/K7 w - - 0 1")

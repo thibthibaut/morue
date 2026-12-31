@@ -17,6 +17,32 @@ pub(crate) struct CastlingRights {
     short_side: bool,
 }
 
+// Undo information for make_move_inplace/unmake_move: everything the
+// move changed, saved before the mutation so unmake_move restores the
+// exact prior state (pieces, key, rights, counters, turn) with plain
+// writes. `moved == None` marks the no-op case (no piece on the start
+// square), where the board is left unchanged.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Undo {
+    moved: Option<Piece>,
+    captured: Option<Piece>,
+    // En passant: square of the removed pawn and what stood there
+    ep_square: i32,
+    ep_piece: Option<Piece>,
+    // Castling: rook movement and what stood on both rook squares
+    rook_from: i32,
+    rook_to: i32,
+    rook_from_piece: Option<Piece>,
+    rook_to_piece: Option<Piece>,
+    white_castling_rights: CastlingRights,
+    black_castling_rights: CastlingRights,
+    en_passant: Option<i32>,
+    halfmove_clock: u32,
+    fullmove_number: u32,
+    key: u64,
+    turn: Color,
+}
+
 #[derive(Clone, Debug)]
 pub struct Board {
     // The board is 64 squares containing a piece or not
@@ -163,46 +189,105 @@ impl Board {
 
     // Generate the legal moves: the pseudo-legal moves that do not leave
     // the king in check. The board must have a king for each side.
+    // Thin wrapper over the in-place implementation (one scratch clone
+    // per call, for callers holding an immutable board).
     pub fn generate_legal_moves(&self) -> Vec<Move> {
-        self.generate_pseudo_legal_moves()
+        let mut scratch = self.clone();
+        scratch.generate_legal_moves_inplace()
+    }
+
+    // In-place legal move generation: legality is checked on this board
+    // itself, making and unmaking each pseudo-legal move with undo info
+    // instead of cloning the board per move. The board is restored to
+    // its exact prior state before returning.
+    pub(crate) fn generate_legal_moves_inplace(&mut self) -> Vec<Move> {
+        let pseudo = self.generate_pseudo_legal_moves();
+        if pseudo.is_empty() {
+            return pseudo;
+        }
+        let mover = self.turn;
+        // The mover's king square on the current board, computed once
+        // per call instead of per move. Only a king move changes it
+        // (to the target square); king moves re-scan on the post-move
+        // board to keep king_square's exact scan-order semantics.
+        let king = self.king_square(mover);
+        pseudo
             .into_iter()
-            .filter(|m| self.is_legal_move(m))
+            .filter(|m| self.is_legal_move_inplace(m, mover, king))
             .collect()
     }
 
     // FIX EXPERIMENT: legal captures and promotions only, legality-checked
     // only for those. What quiescence needs when not in check.
     pub fn generate_legal_captures(&self) -> Vec<Move> {
-        self.generate_pseudo_legal_moves()
+        let mut scratch = self.clone();
+        scratch.generate_legal_captures_inplace()
+    }
+
+    // In-place variant of generate_legal_captures (see
+    // generate_legal_moves_inplace); the board is restored before
+    // returning.
+    pub(crate) fn generate_legal_captures_inplace(&mut self) -> Vec<Move> {
+        let pseudo: Vec<Move> = self
+            .generate_pseudo_legal_moves()
             .into_iter()
             .filter(|m| self.is_capture(m) || m.promotion().is_some())
-            .filter(|m| self.is_legal_move(m))
+            .collect();
+        if pseudo.is_empty() {
+            return pseudo;
+        }
+        let mover = self.turn;
+        let king = self.king_square(mover);
+        pseudo
+            .into_iter()
+            .filter(|m| self.is_legal_move_inplace(m, mover, king))
             .collect()
     }
 
     // Check whether a pseudo-legal move is legal, i.e. does not leave
-    // the king in check
-    fn is_legal_move(&self, m: &Move) -> bool {
+    // the king in check. In-place: the move is made on this board and
+    // unmade before returning, so no board clone is needed. `mover` is
+    // the side to move and `king` its king square on the current board
+    // (both computed once per generation call by the caller).
+    fn is_legal_move_inplace(&mut self, m: &Move, mover: Color, king: Option<i32>) -> bool {
         if self.is_castling(m) {
             // Castling: the king may not be in check, nor pass through
             // an attacked square. The destination square is checked on
             // the resulting board, like for any other move.
             let step = if m.target() > m.start() { 1 } else { -1 };
-            if self.is_square_attacked(m.start(), self.turn.opposite())
-                || self.is_square_attacked(m.start() + step, self.turn.opposite())
+            if self.is_square_attacked(m.start(), mover.opposite())
+                || self.is_square_attacked(m.start() + step, mover.opposite())
             {
                 return false;
             }
         }
 
-        let new_board = self.make_move(m);
-        match new_board.king_square(self.turn) {
-            Some(king_square) => {
-                !new_board.is_square_attacked(king_square, self.turn.opposite())
-            }
+        // A king move changes the mover's king square; re-scan on the
+        // post-move board like the clone-based check did. Any other
+        // move leaves the mover's king set untouched (it cannot capture
+        // its own king), so the cached square is exact.
+        let king_move = matches!(
+            self.pieces[m.start() as usize],
+            Some(Piece {
+                kind: Kind::King,
+                ..
+            })
+        );
+        // Pieces-only make: the king-safety check below reads nothing
+        // but piece placement, so the key, rights and counter updates
+        // of a full make would be wasted work here.
+        let undo = self.make_move_inplace::<false>(m);
+        let legal = match if king_move {
+            self.king_square(mover)
+        } else {
+            king
+        } {
+            Some(king_square) => !self.is_square_attacked(king_square, mover.opposite()),
             // A position without a king is invalid: no move is legal
             None => false,
-        }
+        };
+        self.unmake_move::<false>(m, &undo);
+        legal
     }
 
     // The color of the side to move
@@ -376,47 +461,92 @@ impl Board {
 
     // Return a new board with the move applied, leaving this board
     // unchanged. The move must come from generate_pseudo_legal_moves.
+    // Thin wrapper over the in-place implementation: one implementation
+    // of move application, shared by the clone-based and make/unmake
+    // paths.
     pub fn make_move(&self, m: &Move) -> Self {
         let mut board = self.clone();
+        board.make_move_inplace::<true>(m);
+        board
+    }
 
+    // Apply the move to this board in place, returning the undo
+    // information needed to restore the exact prior state with
+    // unmake_move. Same semantics as make_move (including the no-op
+    // case of a move with no piece on its start square), without the
+    // full Board clone.
+    //
+    // FULL selects how much state the move updates: with FULL=true
+    // everything make_move updates (pieces, Zobrist key, castling
+    // rights, en passant field, counters, turn); with FULL=false only
+    // the piece placement, for callers like the legality check that
+    // inspect nothing but the pieces afterwards. The monomorphized
+    // const keeps both paths on one shared implementation.
+    pub(crate) fn make_move_inplace<const FULL: bool>(&mut self, m: &Move) -> Undo {
         let start = m.start();
         let target = m.target();
 
-        let Some(piece) = board.pieces[start as usize] else {
-            // Invalid move: no piece on the start square, board unchanged
-            return board;
+        let mut undo = Undo {
+            moved: None,
+            captured: None,
+            ep_square: -1,
+            ep_piece: None,
+            rook_from: -1,
+            rook_to: -1,
+            rook_from_piece: None,
+            rook_to_piece: None,
+            white_castling_rights: self.white_castling_rights,
+            black_castling_rights: self.black_castling_rights,
+            en_passant: self.en_passant,
+            halfmove_clock: self.halfmove_clock,
+            fullmove_number: self.fullmove_number,
+            key: self.key,
+            turn: self.turn,
         };
-        let captured_piece = board.pieces[target as usize];
+
+        let Some(piece) = self.pieces[start as usize] else {
+            // Invalid move: no piece on the start square, board unchanged
+            return undo;
+        };
+        undo.moved = Some(piece);
+        let captured_piece = self.pieces[target as usize];
+        undo.captured = captured_piece;
 
         // Key updates: XOR out the old state here, XOR in the new state
         // as the board is mutated below (XOR is order-independent)
-        board.key ^= piece_key(piece, start);
-        board.key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
-        board.key ^= ep_key(board.en_passant);
-        if let Some(captured) = captured_piece {
-            board.key ^= piece_key(captured, target);
+        if FULL {
+            self.key ^= piece_key(piece, start);
+            self.key ^= castling_key(self.white_castling_rights, self.black_castling_rights);
+            self.key ^= ep_key(self.en_passant);
+            if let Some(captured) = captured_piece {
+                self.key ^= piece_key(captured, target);
+            }
         }
 
-        let is_pawn = piece.kind == Kind::Pawn;
         let castling = self.is_castling(m);
         let en_passant_capture = self.is_en_passant(m);
-        let is_double_push = is_pawn && (target - start).abs() == 16;
-        let capture = captured_piece.is_some() || en_passant_capture;
 
         // Move the piece, promoting it if needed
         let placed = match m.promotion() {
             Some(kind) => Piece::new(piece.color, kind),
             None => piece,
         };
-        board.pieces[target as usize] = Some(placed);
-        board.pieces[start as usize] = None;
-        board.key ^= piece_key(placed, target);
+        self.pieces[target as usize] = Some(placed);
+        self.pieces[start as usize] = None;
+        if FULL {
+            self.key ^= piece_key(placed, target);
+        }
 
         if en_passant_capture {
             // Remove the captured pawn, which is behind the target square
             let captured_square = target - piece.color.forward_offset();
-            board.pieces[captured_square as usize] = None;
-            board.key ^= piece_key(Piece::new(piece.color.opposite(), Kind::Pawn), captured_square);
+            undo.ep_square = captured_square;
+            undo.ep_piece = self.pieces[captured_square as usize];
+            self.pieces[captured_square as usize] = None;
+            if FULL {
+                self.key ^=
+                    piece_key(Piece::new(piece.color.opposite(), Kind::Pawn), captured_square);
+            }
         }
 
         if castling {
@@ -430,56 +560,100 @@ impl Board {
                 (0..64).contains(&rook_start) && (0..64).contains(&rook_target),
                 "Invalid castling move"
             );
+            undo.rook_from = rook_start;
+            undo.rook_to = rook_target;
+            undo.rook_from_piece = self.pieces[rook_start as usize];
+            undo.rook_to_piece = self.pieces[rook_target as usize];
             // The move generator only emits castling when the rook is on
             // its starting square, so this always succeeds for real moves
-            if let Some(rook) = board.pieces[rook_start as usize] {
+            if let Some(rook) = self.pieces[rook_start as usize] {
                 assert!(
                     rook.kind == Kind::Rook && rook.color == piece.color,
                     "Castling square does not hold a friendly rook"
                 );
-                board.pieces[rook_target as usize] = Some(rook);
-                board.pieces[rook_start as usize] = None;
-                board.key ^= piece_key(rook, rook_start);
-                board.key ^= piece_key(rook, rook_target);
+                self.pieces[rook_target as usize] = Some(rook);
+                self.pieces[rook_start as usize] = None;
+                if FULL {
+                    self.key ^= piece_key(rook, rook_start);
+                    self.key ^= piece_key(rook, rook_target);
+                }
             }
         }
 
-        // Update the castling rights
-        if piece.kind == Kind::King {
-            clear_castling_rights(&mut board, piece.color);
-        }
-        if piece.kind == Kind::Rook {
-            clear_rook_castling_right(&mut board, start, piece.color);
-        }
-        if let Some(Piece {
-            kind: Kind::Rook,
-            color,
-        }) = captured_piece
-        {
-            clear_rook_castling_right(&mut board, target, color);
-        }
-        board.key ^= castling_key(board.white_castling_rights, board.black_castling_rights);
+        if FULL {
+            // Update the castling rights
+            if piece.kind == Kind::King {
+                clear_castling_rights(self, piece.color);
+            }
+            if piece.kind == Kind::Rook {
+                clear_rook_castling_right(self, start, piece.color);
+            }
+            if let Some(Piece {
+                kind: Kind::Rook,
+                color,
+            }) = captured_piece
+            {
+                clear_rook_castling_right(self, target, color);
+            }
+            self.key ^= castling_key(self.white_castling_rights, self.black_castling_rights);
 
-        // A double pawn push creates an en passant possibility,
-        // any other move clears it
-        board.en_passant = is_double_push.then_some((start + target) / 2);
-        board.key ^= ep_key(board.en_passant);
+            // A double pawn push creates an en passant possibility,
+            // any other move clears it
+            let is_pawn = piece.kind == Kind::Pawn;
+            let is_double_push = is_pawn && (target - start).abs() == 16;
+            let capture = captured_piece.is_some() || en_passant_capture;
+            self.en_passant = is_double_push.then_some((start + target) / 2);
+            self.key ^= ep_key(self.en_passant);
 
-        // Update the move counters (saturating: an absurd FEN counter
-        // must not overflow and panic the main thread)
-        board.halfmove_clock = if is_pawn || capture {
-            0
-        } else {
-            board.halfmove_clock.saturating_add(1)
-        };
-        if self.turn == Color::Black {
-            board.fullmove_number = board.fullmove_number.saturating_add(1);
+            // Update the move counters (saturating: an absurd FEN counter
+            // must not overflow and panic the main thread)
+            self.halfmove_clock = if is_pawn || capture {
+                0
+            } else {
+                self.halfmove_clock.saturating_add(1)
+            };
+            if self.turn == Color::Black {
+                self.fullmove_number = self.fullmove_number.saturating_add(1);
+            }
+
+            self.turn = self.turn.opposite();
+            self.key ^= SIDE_KEY;
         }
 
-        board.turn = self.turn.opposite();
-        board.key ^= SIDE_KEY;
+        undo
+    }
 
-        board
+    // Restore the exact prior state saved by make_move_inplace. Must be
+    // called with the same move and the same FULL as the make; pieces
+    // are restored in the reverse order they were written so the
+    // restoration is exact.
+    pub(crate) fn unmake_move<const FULL: bool>(&mut self, m: &Move, undo: &Undo) {
+        if undo.moved.is_none() {
+            // No-op move: the board was left unchanged
+            return;
+        }
+        let start = m.start();
+        let target = m.target();
+
+        if undo.rook_from >= 0 {
+            self.pieces[undo.rook_from as usize] = undo.rook_from_piece;
+            self.pieces[undo.rook_to as usize] = undo.rook_to_piece;
+        }
+        if undo.ep_square >= 0 {
+            self.pieces[undo.ep_square as usize] = undo.ep_piece;
+        }
+        self.pieces[start as usize] = undo.moved;
+        self.pieces[target as usize] = undo.captured;
+
+        if FULL {
+            self.white_castling_rights = undo.white_castling_rights;
+            self.black_castling_rights = undo.black_castling_rights;
+            self.en_passant = undo.en_passant;
+            self.halfmove_clock = undo.halfmove_clock;
+            self.fullmove_number = undo.fullmove_number;
+            self.key = undo.key;
+            self.turn = undo.turn;
+        }
     }
 
     // Return a new board with the turn passed (a "null move"): the side
