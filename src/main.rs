@@ -1181,10 +1181,14 @@ mod tests {
     fn test_eval_piece_values() {
         // Bare kings plus one white piece. The kings cancel (both read
         // table index 60 at any phase), so each case pins one material
-        // value and one table entry, including the table orientation
+        // value and one table entry, including the table orientation.
+        // The minor-piece cases carry a black pawn on a7 (100 + 5):
+        // a lone minor against a bare king is a dead draw that the
+        // E5-b lone-minor scale zeroes, so the defender needs a pawn
+        // to keep the raw material visible.
         let cases = [
-            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325), // N b3: 320 + 5
-            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10
+            ("4k3/p7/8/8/8/1N6/8/4K3 w - - 0 1", 220), // N b3: 320 + 5, p a7: 105
+            ("4k3/p7/8/8/8/1B6/8/4K3 w - - 0 1", 235), // B b3: 330 + 10, p a7: 105
             ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 505),  // R d1: 500 + 5
             ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 905), // Q b3: 900 + 5
             ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5
@@ -1202,9 +1206,11 @@ mod tests {
         let board = Board::from_fen("4k3/8/8/4K3/8/8/8/8 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 10, "eval mismatch for the king case");
 
-        // The black mirror of the knight case pins black direct indexing
-        let board = Board::from_fen("4k3/8/1n6/8/8/8/8/4K3 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -325, "eval mismatch for black knight");
+        // The black mirror of the knight case pins black direct
+        // indexing (the white pawn on a2 keeps the defender from
+        // being a bare king, which E5-b would scale to 0)
+        let board = Board::from_fen("4k3/8/1n6/8/8/8/P7/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -220, "eval mismatch for black knight");
     }
 
     #[test]
@@ -1226,12 +1232,15 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 150, "eval before promotion");
         // The promoted piece raises the phase (queen: 900, knight: 320,
         // both below KING_TAPER_CAP), so the kings taper toward the
-        // middlegame table and net +18 (queen) resp. +6 (knight) on top
-        // of the piece's own value
+        // middlegame table and net +18 on top of the piece's own value
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
         assert_eq!(BasicEval.evaluate(&queen), 908, "eval after c8=Q");
+        // The knight promotion lands in K+N vs a bare king — a dead
+        // draw that the E5-b lone-minor scale zeroes (raw would be the
+        // old pinned 296), so the phase-taper pin for promotions rides
+        // on the queen case above
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight)));
-        assert_eq!(BasicEval.evaluate(&knight), 296, "eval after c8=N");
+        assert_eq!(BasicEval.evaluate(&knight), 0, "eval after c8=N");
 
         // The black mirror: pawn on c2, kings cancel, then net -18
         let board = Board::from_fen("K6k/8/8/8/8/8/2p5/8 b - - 0 1").unwrap();
@@ -1321,9 +1330,12 @@ mod tests {
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/4K3 b - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), -660, "bishop pair bonus for Black");
 
-        // A lone bishop earns no bonus: 330 - 20 = 310
-        let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 310, "no bonus for a lone bishop");
+        // A lone bishop earns no bonus: 330 - 20 = 310 against a bare
+        // king, but that signature is a dead draw the E5-b lone-minor
+        // scale zeroes, so the defender gets a pawn on a7 (100 + 5):
+        // 310 - 105 = 205
+        let board = Board::from_fen("4k3/p7/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 205, "no bonus for a lone bishop");
 
         // Three bishops still get the flat bonus only once:
         // 3*330 - 40 + 40 = 990 (a1: -20, b1: -10, g1: -10)
@@ -1493,6 +1505,309 @@ mod tests {
         // verified against the release binary).
         let board = Board::from_fen("4k3/8/8/8/8/8/3Q4/R1R1R1K1 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 2435, "cap boundary eval");
+    }
+
+    // ---- E5-b: drawish endgame scale factors ----
+    // Raw (unscaled) values below were cross-checked against an
+    // independent Python reference and the release binary
+    // (tools/e5b_reference.py, a local untracked helper). Scaled
+    // values assume the current genes: OCB 32/128, wrong-bishop 0,
+    // lone-minor 0, rook-vs-minor 64/128.
+
+    #[test]
+    fn test_eval_e5b_ocb_scale() {
+        // One bishop each on opposite colors (d3 light, d6 dark), no
+        // other pieces, pawn diff 1, raw 80 = B d3 340 + P e2 80
+        // - b d6 340 (kings cancel): the OCB gene scales
+        // 80 * 32 / 128 = 20.
+        let board = Board::from_fen("4k3/8/3b4/8/8/3B4/4P3/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 20, "OCB scale fires");
+
+        // Same-colored bishops (b2 and d6 are both dark): no scale,
+        // raw 75 = B b2 335 + P e2 80 - b d6 340 stands.
+        let board = Board::from_fen("4k3/8/3b4/8/8/8/1B2P3/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 75, "same-colored bishops unscaled");
+
+        // Pawn diff 2 with raw 220 inside the drawish range: the
+        // pawn-edge gate blocks the scale (two pawns up is not
+        // drawish even with opposite-colored bishops).
+        let board = Board::from_fen("4k3/p7/3b4/8/8/3B4/PPP5/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 220, "pawn-edge gate blocks OCB");
+
+        // Pawn diff 1, raw 335 above OCB_MAX_RAW (300): the raw-score
+        // gate blocks the scale. (This FEN also carries 7th-rank pawns,
+        // so the imminent-promotion gate blocks it too; the exact
+        // raw-gate boundary is pinned below on clean FENs.)
+        let board =
+            Board::from_fen("4k3/PPPPPppp/3b1p2/8/8/3B4/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 335, "raw-score gate blocks OCB");
+
+        // Raw-gate boundary, isolated on FENs with no imminent pawns
+        // (both legal positions, python-chess verified): raw exactly
+        // 300 still scales (300 * 32 / 128 = 75)...
+        let board =
+            Board::from_fen("3K4/3pp3/1PPPPPPP/pppB1pp1/8/3P4/8/b2k4 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 75, "raw 300 still scales");
+        // ...raw 301 blocks (the gate is raw.abs() > OCB_MAX_RAW).
+        let board =
+            Board::from_fen("8/1p2p3/PPPPPPPP/pppB1pp1/8/8/8/bK1k4 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 301, "raw 301 blocks the gate");
+    }
+
+    #[test]
+    fn test_eval_e5b_wrong_bishop() {
+        // Dark-squared bishop (d2) + a-pawn vs the lone king already
+        // in the a8 corner: the bishop can never control a8 and the
+        // king cannot be driven out — a dead draw. Raw 439 scales
+        // to 0.
+        let board = Board::from_fen("k7/8/P7/4K3/8/8/3B4/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "wrong bishop + rook pawn in corner");
+
+        // The black strong-side mirror: black b d7 + a3-pawn vs the
+        // white king on a1 (raw -439 scales to 0).
+        let board = Board::from_fen("8/3b4/8/8/4k3/p7/8/K7 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "black wrong bishop in corner");
+
+        // Same material, lone king out of the corner (h8): a real
+        // win, no scale — raw 439 stands.
+        let board = Board::from_fen("7k/8/P7/4K3/8/8/3B4/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 439, "king out of corner unscaled");
+
+        // Right-colored bishop (f1 is light like a8) with the king in
+        // the corner: the bishop can come to control a8, so it is a
+        // win — raw 429 stands.
+        let board = Board::from_fen("k7/8/P7/4K3/8/8/8/5B2 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 429, "right-colored bishop unscaled");
+
+        // Wrong-colored bishop but a b-pawn (not a rook pawn): no
+        // scale, raw 427 stands.
+        let board = Board::from_fen("1k6/8/1P6/4K3/8/8/8/5B2 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 427, "non-rook pawn unscaled");
+
+        // Corner-distance boundary (Chebyshev distance from the lone
+        // king to the promotion square): distance 1 (b8) is still the
+        // corner fortress -> 0; distance 2 (c8) is out of the corner
+        // -> unscaled, raw 440 stands. Pins the > 1 comparison.
+        let board = Board::from_fen("1k6/8/P7/4K3/8/8/3B4/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "king at distance 1 still draws");
+        let board = Board::from_fen("2k5/8/P7/4K3/8/8/3B4/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 440, "king at distance 2 unscaled");
+    }
+
+    #[test]
+    fn test_eval_e5b_lone_minor() {
+        // King + one minor vs a bare king cannot mate: raw 320 (KBvK)
+        // and raw 280 (KNvK) scale to 0. The search already scores
+        // these as draws (has_insufficient_material); this aligns the
+        // static eval with that knowledge.
+        let board = Board::from_fen("7k/8/8/8/8/8/8/KB6 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "KBvK scales to 0");
+        let board = Board::from_fen("7k/8/8/8/8/8/8/KN6 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "KNvK scales to 0");
+
+        // Two knights cannot force mate either: raw 570 scales to 0.
+        // The rule-based draw detection deliberately does not cover
+        // KNNvK, so the scale is the only place it is known.
+        let board = Board::from_fen("7k/8/8/8/8/8/8/KNN5 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "KNNvK scales to 0");
+
+        // Two bishops CAN force mate: a real win, raw 680 (including
+        // the +40 bishop pair) stands unscaled.
+        let board = Board::from_fen("7k/8/8/8/8/8/8/KBB5 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 680, "KBBvK stays a win");
+
+        // Bare kings are not scaled: the endgame king table still
+        // shows (pinned by test_eval_king_endgame_rewards_centralization).
+        let board = Board::from_fen("4k3/8/8/8/3K4/8/8/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 10, "KvK keeps the king table");
+    }
+
+    #[test]
+    fn test_eval_e5b_rook_vs_minor() {
+        // Rook vs bishop, no pawns: raw 160 = R a1 500 - b d6 340
+        // scales by 64/128 to 80.
+        let board = Board::from_fen("4k3/8/3b4/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 80, "KRvKB scales by half");
+
+        // Rook vs knight: raw 165 scales to 165 * 64 / 128 = 82
+        // (division truncates toward zero).
+        let board = Board::from_fen("4k3/8/3n4/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 82, "KRvKN scales by half");
+
+        // A pawn anywhere breaks the signature: raw 55 stands.
+        let board = Board::from_fen("4k3/p7/3b4/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 55, "pawn breaks the signature");
+
+        // Rook vs a bare king is a win, not drawish: raw 500 stands
+        // (pinned by test_eval_material).
+        let board = Board::from_fen("4k3/8/8/8/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 500, "KRvK stays a win");
+    }
+
+    #[test]
+    fn test_eval_e5b_win_guard() {
+        // Pre-registered guard: a scale must never flip a clear win.
+        // Every >300cp position below shares material DNA with a
+        // drawish signature but is a genuine win, so no scale may
+        // fire and the score must stay above 100cp.
+        let clear_wins = [
+            ("4k3/8/3b4/8/8/3B4/PP2P2P/4K3 w - - 0 1", 400), // OCB, 4 pawns up
+            ("4k3/PPPPPppp/3b1p2/8/8/3B4/8/4K3 w - - 0 1", 335), // OCB, raw > 300
+            ("7k/8/P7/4K3/8/8/3B4/8 w - - 0 1", 439), // wrong bishop, king free
+            ("k7/8/P7/4K3/8/8/8/5B2 w - - 0 1", 429), // right-colored bishop
+            ("1k6/8/1P6/4K3/8/8/8/5B2 w - - 0 1", 427), // b-pawn, not rook pawn
+            ("7k/8/8/8/8/8/8/KBB5 w - - 0 1", 680),  // two bishops mate
+            ("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", 500), // rook vs bare king
+        ];
+        for (fen, raw) in clear_wins {
+            let board = Board::from_fen(fen).unwrap();
+            let eval = BasicEval.evaluate(&board);
+            assert_eq!(eval, raw, "clear win must be unscaled: {fen}");
+            assert!(eval > 100, "clear win must stay above 100cp: {fen}");
+        }
+
+        // The drawish counterparts of the same material DO scale
+        // down, which is what makes the guard meaningful: the scale
+        // fires only on draws.
+        let drawish = [
+            ("4k3/8/3b4/8/8/3B4/4P3/4K3 w - - 0 1", 20), // OCB, raw 80
+            ("k7/8/P7/4K3/8/8/3B4/8 w - - 0 1", 0), // wrong bishop in corner, raw 439
+            ("7k/8/8/8/8/8/8/KB6 w - - 0 1", 0),    // KBvK, raw 320
+            ("7k/8/8/8/8/8/8/KNN5 w - - 0 1", 0),   // KNNvK, raw 570
+            ("4k3/8/3b4/8/8/8/8/R3K3 w - - 0 1", 80), // KRvKB, raw 160
+        ];
+        for (fen, scaled) in drawish {
+            let board = Board::from_fen(fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), scaled, "drawish scale: {fen}");
+        }
+    }
+
+    #[test]
+    fn test_eval_e5b_mirror_symmetry() {
+        // Every E5-b signature, both colors: the mirrored position
+        // must evaluate to the exact negation (the scale factor is
+        // mirror-invariant and division truncates toward zero).
+        let fens = [
+            "4k3/8/3b4/8/8/3B4/4P3/4K3 w - - 0 1", // OCB fires
+            "4k3/8/3b4/8/8/8/1B2P3/4K3 w - - 0 1", // same-colored bishops
+            "4k3/8/3b4/8/8/3B4/PP2P2P/4K3 w - - 0 1", // OCB clear win
+            "4k3/PPPPPppp/3b1p2/8/8/3B4/8/4K3 w - - 0 1", // OCB raw gate
+            "k7/8/P7/4K3/8/8/3B4/8 w - - 0 1",     // wrong bishop draw
+            "7k/8/P7/4K3/8/8/3B4/8 w - - 0 1",     // wrong bishop win
+            "k7/8/P7/4K3/8/8/8/5B2 w - - 0 1",     // right-colored bishop
+            "1k6/8/1P6/4K3/8/8/8/5B2 w - - 0 1",   // b-pawn
+            "7k/8/8/8/8/8/8/KB6 w - - 0 1",        // KBvK
+            "7k/8/8/8/8/8/8/KN6 w - - 0 1",        // KNvK
+            "7k/8/8/8/8/8/8/KNN5 w - - 0 1",       // KNNvK
+            "7k/8/8/8/8/8/8/KBB5 w - - 0 1",       // KBBvK
+            "4k3/8/3b4/8/8/8/8/R3K3 w - - 0 1",    // KRvKB
+            "4k3/8/3n4/8/8/8/8/R3K3 w - - 0 1",    // KRvKN
+            "4k3/p7/3b4/8/8/8/8/R3K3 w - - 0 1",   // KRvKB + pawn
+            "4k3/8/8/8/8/8/8/R3K3 w - - 0 1",      // KRvK
+            "4k3/8/8/8/3K4/8/8/8 w - - 0 1",       // KvK
+            "3b3k/P7/8/8/8/8/8/1B4K1 w - - 0 1",   // OCB imminent promotion (review MAJOR-1)
+            "4k3/4P3/3b4/8/8/3B4/8/4K3 w - - 0 1", // OCB 7th-rank pawn
+            "4k3/8/3b4/4P3/8/3B4/8/4K3 w - - 0 1", // OCB 6th-rank pawn (still scales)
+            "3K4/3pp3/1PPPPPPP/pppB1pp1/8/3P4/8/b2k4 w - - 0 1", // OCB raw-gate boundary 300
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "E5-b mirror symmetry failed for {fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_eval_e5b_turn_independence() {
+        // The scale factors read only piece placement, never the side
+        // to move: same position, both turns, same score.
+        let fens = [
+            "4k3/8/3b4/8/8/3B4/4P3/4K3", // OCB fires
+            "k7/8/P7/4K3/8/8/3B4/8",     // wrong bishop draw
+            "7k/8/P7/4K3/8/8/3B4/8",     // wrong bishop win
+            "7k/8/8/8/8/8/8/KNN5",       // KNNvK
+            "4k3/8/3b4/8/8/8/8/R3K3",    // KRvKB
+        ];
+        for fen in fens {
+            let white = Board::from_fen(&format!("{fen} w - - 0 1")).unwrap();
+            let black = Board::from_fen(&format!("{fen} b - - 0 1")).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&white),
+                BasicEval.evaluate(&black),
+                "E5-b eval must not depend on the turn: {fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_eval_e5b_ocb_imminent_promotion() {
+        // Review MAJOR-1 regression pins: a pawn on its pre-promotion
+        // rank (White's 7th, Black's 2nd) queens next move, so the
+        // position is a win regardless of bishop colors and the OCB
+        // scale must not fire. The raw score prices such a pawn at only
+        // ~150cp — below OCB_MAX_RAW — so the raw gate alone cannot see
+        // this family (pre-fix these evaluated to 38/38/-38/-37/-32).
+        // Review counterexample: forced win in 1 (1.a8=Q!, python-chess
+        // verified), raw 153.
+        let board = Board::from_fen("3b3k/P7/8/8/8/8/8/1B4K1 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 153, "a7 pawn: no OCB scale");
+        let board = Board::from_fen("4b2k/1P6/8/8/8/8/8/2B3K1 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 153, "b7 pawn: no OCB scale");
+        let board = Board::from_fen("1b4k1/8/8/8/8/8/p7/3B3K b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -153, "black a2 pawn: no OCB scale");
+
+        // Rank boundary, both colors: one rank further back is NOT
+        // imminent and the scale still fires...
+        // White pawn e6 (6th rank): raw 125 -> 125 * 32 / 128 = 31.
+        let board = Board::from_fen("4k3/8/3b4/4P3/8/3B4/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 31, "6th-rank pawn still scales");
+        // White pawn e7 (7th rank): raw 150, unscaled.
+        let board = Board::from_fen("4k3/4P3/3b4/8/8/3B4/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 150, "7th-rank pawn blocks the scale");
+        // Black pawn e2 (2nd rank): raw -150, unscaled.
+        let board = Board::from_fen("4k3/8/3b4/8/8/3B4/4p3/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -150, "black 2nd-rank pawn blocks");
+        // Black pawn e3 (3rd rank): raw -130 -> -130 * 32 / 128 = -32
+        // (division truncates toward zero).
+        let board = Board::from_fen("4k3/8/3b4/8/8/3Bp3/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -32, "black 3rd-rank pawn still scales");
+    }
+
+    #[test]
+    fn test_eval_e5b_win_guard_midrange() {
+        // Review MAJOR-3: the original win-guard pins all sat above raw
+        // 300 by construction, so they could not catch a scale firing
+        // in (100, 300]. These are genuine wins with raw INSIDE that
+        // range — imminent-promotion OCB positions (forced win in 1,
+        // python-chess verified) — and must keep their full score,
+        // staying above 100cp. Pre-fix they flattened to 26-49 and this
+        // test fails; post-fix it passes: non-circular by construction.
+        let midrange_wins: [(&str, i32); 5] = [
+            ("3b3k/P7/8/8/8/8/8/1B4K1 w - - 0 1", 153),
+            ("4b2k/1P6/8/8/8/8/8/2B3K1 w - - 0 1", 153),
+            ("4k3/4P3/3b4/8/8/3B4/8/4K3 w - - 0 1", 150),
+            ("1b4k1/8/8/8/8/8/p7/3B3K b - - 0 1", -153),
+            ("4k3/8/3b4/8/8/3B4/4p3/4K3 b - - 0 1", -150),
+        ];
+        for (fen, raw) in midrange_wins {
+            assert!(
+                raw.abs() > 100 && raw.abs() <= 300,
+                "test FEN must sit in (100, 300]: {fen}"
+            );
+            let board = Board::from_fen(fen).unwrap();
+            let eval = BasicEval.evaluate(&board);
+            assert_eq!(eval, raw, "midrange win must be unscaled: {fen}");
+            assert!(eval.abs() > 100, "midrange win must stay above 100cp: {fen}");
+        }
+        // Discriminating control: a midrange DRAWISH OCB position (raw
+        // 125, no imminent pawn) must still scale — the guard excludes
+        // wins, not the whole midrange.
+        let board = Board::from_fen("4k3/8/3b4/4P3/8/3B4/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 31, "midrange drawish still scales");
     }
 
     // ---- Search ----
