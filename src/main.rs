@@ -2759,5 +2759,139 @@ mod tests {
             );
         }
     }
+
+    // --- E4-b: history heuristic (quiet move ordering) ---
+
+    // Algebraic square -> offset (a1 = 0), for test move construction
+    fn sq(text: &str) -> i32 {
+        square_from_algebraic(text).unwrap()
+    }
+
+    #[test]
+    fn test_history_bonus_only_for_quiets() {
+        // A quiet move earns a bonus; captures and promotions never do
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let mut h = History::new();
+        let quiet = find_move(&board, sq("e2"), sq("e4"), None);
+        h.bonus(&board, &quiet, 4);
+        assert!(h.score(&board, &quiet) > 0, "a quiet cutoff move must earn history");
+
+        // Capture: the e4 pawn takes the d5 pawn
+        let cap_board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        let capture = find_move(&cap_board, sq("e4"), sq("d5"), None);
+        assert!(cap_board.is_capture(&capture));
+        h.bonus(&cap_board, &capture, 4);
+        assert_eq!(h.score(&cap_board, &capture), 0, "captures never earn history");
+
+        // Quiet promotion: the e7 pawn promotes on the empty e8 square
+        let promo_board = Board::from_fen("7k/4P3/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let promo = find_move(&promo_board, sq("e7"), sq("e8"), Some(Kind::Queen));
+        assert!(!promo_board.is_capture(&promo));
+        h.bonus(&promo_board, &promo, 4);
+        assert_eq!(h.score(&promo_board, &promo), 0, "promotions never earn history");
+    }
+
+    #[test]
+    fn test_history_entries_are_move_specific() {
+        // The same target reached by a different piece, and the same
+        // piece reaching a different target, must not share entries.
+        // Holds for both the [piece][to] and the [from][to] shape.
+        let board = Board::from_fen("7k/8/8/8/8/2N5/8/K3R3 w - - 0 1").unwrap();
+        let mut h = History::new();
+        let knight_e4 = find_move(&board, sq("c3"), sq("e4"), None);
+        let rook_e4 = find_move(&board, sq("e1"), sq("e4"), None);
+        let knight_b5 = find_move(&board, sq("c3"), sq("b5"), None);
+        h.bonus(&board, &knight_e4, 4);
+        assert!(h.score(&board, &knight_e4) > 0);
+        assert_eq!(
+            h.score(&board, &rook_e4),
+            0,
+            "different piece, same target: no shared entry"
+        );
+        assert_eq!(
+            h.score(&board, &knight_b5),
+            0,
+            "same piece, different target: no shared entry"
+        );
+    }
+
+    #[test]
+    fn test_history_bonus_accumulates_and_caps() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let mut h = History::new();
+        let m = find_move(&board, sq("e2"), sq("e4"), None);
+        // One cutoff earns the gene bonus; a second doubles it (below
+        // the cap the accumulation is linear)
+        h.bonus(&board, &m, 3);
+        let after_one = h.score(&board, &m);
+        assert!(after_one > 0);
+        h.bonus(&board, &m, 3);
+        assert_eq!(
+            h.score(&board, &m),
+            2 * after_one,
+            "bonuses accumulate linearly below the cap"
+        );
+        // Saturate: repeat until the score stops growing, then check
+        // the cap and the ordering band
+        let mut previous = h.score(&board, &m);
+        for _ in 0..10_000 {
+            h.bonus(&board, &m, 8);
+            let current = h.score(&board, &m);
+            if current == previous {
+                break;
+            }
+            previous = current;
+        }
+        let tables = HISTORY_USE_PIECE_TO as i32 + HISTORY_USE_FROM_TO as i32;
+        let expected = (HISTORY_CAP * tables).min(HISTORY_SCORE_MAX);
+        assert_eq!(
+            previous, expected,
+            "entries cap at HISTORY_CAP and the score at HISTORY_SCORE_MAX"
+        );
+        assert!(
+            previous < 500,
+            "history quiets must stay below the killer band (500)"
+        );
+    }
+
+    #[test]
+    fn test_history_aging_halves_entries() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let mut h = History::new();
+        let m = find_move(&board, sq("e2"), sq("e4"), None);
+        // One cutoff at depth 4 earns the gene bonus (gravity: 4*4)
+        let bonus = if HISTORY_BONUS_DEPTH_SQUARED {
+            4 * 4
+        } else {
+            HISTORY_BONUS_FLAT
+        };
+        let tables = HISTORY_USE_PIECE_TO as i32 + HISTORY_USE_FROM_TO as i32;
+        h.bonus(&board, &m, 4);
+        assert_eq!(h.score(&board, &m), (bonus * tables).min(HISTORY_SCORE_MAX));
+        h.age();
+        // Every entry halves (integer division); the band clamp re-applies
+        assert_eq!(
+            h.score(&board, &m),
+            ((bonus / 2) * tables).min(HISTORY_SCORE_MAX),
+            "aging must halve every entry"
+        );
+        // Aging a fresh table is a no-op
+        let mut fresh = History::new();
+        fresh.age();
+        assert_eq!(fresh.score(&board, &m), 0);
+    }
+
+    #[test]
+    fn test_history_clear_resets_tables() {
+        // clear() is what `ucinewgame` does in uci.rs: no state may
+        // survive into the next game
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let mut h = History::new();
+        let m = find_move(&board, sq("e2"), sq("e4"), None);
+        h.bonus(&board, &m, 8);
+        assert!(h.score(&board, &m) > 0);
+        h.clear();
+        assert_eq!(h.score(&board, &m), 0, "ucinewgame must reset history state");
+    }
 }
 
