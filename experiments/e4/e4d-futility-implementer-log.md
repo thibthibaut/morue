@@ -151,7 +151,9 @@ flagged, not decided on; the A/B rounds are the honest signal.
 
 - `cargo test --release`: **140 passed, 0 failed** (+4 integration),
   6 pre-existing `#[ignore]` deep perft tests; with
-  `--include-ignored`: **145 + 4 passed, 0 failed**. Includes all
+  `--include-ignored`: **146 + 4 passed, 0 failed** at the time of
+  writing (140 non-ignored + 6 ignored; corrected per review F6 — the
+  original log said 145, an off-by-one). Includes all
   mate/stalemate/stop oracles (`test_search_deep_mate`,
   `test_search_stalemate_at_horizon_is_a_draw`,
   `test_search_stop_flag`, `test_search_time_stop_keeps_last_completed_depth`,
@@ -224,3 +226,166 @@ variants, all chaotic: score drift and/or node explosions; worst
 - `tools/e4d_oracle.sh` — untracked helper: oracle FENs via UCI sleep
   pattern (used every cycle)
 - This log. No commit made (per instructions).
+
+---
+
+# ADDENDUM (post-review, E4-REVIEW.md) — F1 draw guard, held-out margin re-validation, F4 test strengthening
+
+Date: 2026-12-31 (same day, after the independent adversarial review).
+Reviewer verdict was MERGE WITH FIXES; all implementer numbers
+reproduced exactly by the reviewer. This addendum addresses F1 (MAJOR
+bug), F3 (methodology), F4 (test quality) and the F6 nit. F2
+(pre-registration addendum for E4-d in BASELINE_E4.md) belongs to the
+main agent, not this worktree.
+
+## F1 (MAJOR) — draw-trap bug: FIXED and verified
+
+**Bug.** Futility pruning could skip a quiet move whose child scores 0
+as a draw (50-move rule / repetition / stalemate) when
+`stand_pat + margin*depth <= alpha < 0` — the draw would have raised
+alpha to 0, so the node returned a losing score instead of the draw.
+Proof FEN `3q2k1/8/8/8/8/1r6/P7/7K w - - 97 1` (White Kh1+Pa2 vs Black
+Qd8+Rb3+Kg8, clock 97; python-chess-verified 50-move draw line):
+unguarded margin 50 gave **cp−904 / a2b3 at d3/d4** vs baseline
+**cp0 / h1h2** (reproduced here in a /tmp build of the pre-fix source:
+d3 78 nodes cp−904 a2b3, d4 665 nodes cp−904 a2b3 — exact match with
+the reviewer). Margin 100/200 do NOT mitigate (verified by reviewer;
+the margin would have to exceed alpha−stand_pat ≈ 500cp).
+
+**Fix applied** (`src/search.rs`): before pruning, skip the prune when
+the child is a draw, mirroring the search's own draw conditions on the
+child position:
+
+```rust
+let child_is_draw = child.halfmove_clock() >= FIFTY_MOVE_LIMIT
+    || self.path.contains(&child.key())
+    || child.has_insufficient_material()
+    || is_stalemate_child(&child);
+```
+
+- 50-move rule, repetition (`path` still ends at the current node at
+  that point; a move always changes the key, so full-path `contains`
+  is exactly the child's repetition test — same semantics as
+  `is_draw`), insufficient material: unconditional, cheap.
+- Stalemate scores 0 via the terminal check, not `is_draw`, so it
+  needs its own guard: `is_stalemate_child` = empty legal move list
+  (the caller's gives-check test already established the child side to
+  move is not in check). A full legal move gen per candidate is
+  prohibitive in middlegame trees (measured reasoning: ~600k
+  candidates × ~10–30µs), so it is gated on total piece count ≤ 6
+  (`STALEMATE_GUARD_MAX_PIECES`): stalemate requires a nearly
+  immobilized side to move and low-material subtrees are small, so the
+  expensive path is rare. Residual risk (documented): stalemate with
+  >6 pieces is unguarded; analysis suggests the stalemate-while-losing
+  trap is near-unreachable anyway (stalemating a side that still has
+  mobile material is near-impossible, and when the stalemating side is
+  the stronger one alpha ≥ 0 makes pruning the draw move harmless).
+  The realistic draw traps (50-move/repetition shuffles in lost
+  endgames) are guarded unconditionally.
+
+**Verification.**
+
+| check | result |
+|---|---|
+| Trap FEN d3/d4/d5/d6 (fixed build) | **cp0 / h1h2 at every depth**, matching reference exactly (271/371/493/626 nodes vs ref 412/518/694/905) |
+| Bench suite @d6 | 915,099 nodes vs 915,081 unguarded = **+18 nodes (+0.002%)** — exactly the reviewer's measured cost; all scores/bestmoves unchanged |
+| Oracles @d6 | stalemate 521 nodes (was 475 unguarded; +46 from the extra stalemate check firing in that 5-piece position) cp0 e6f7 identical; krk 9,662 mate3 e2f3 identical |
+| Controlled A/B (guard vs no-guard, 3 rounds) | kiwipete node delta **+0**, time delta within load noise (−0.08…+0.03s); trap FEN 626 vs 4,195 nodes (guard also searches less there) |
+| d7/d8 spot checks post-guard | zero score/bestmove drift vs reference; small node deltas from un-pruned draw moves (startpos d7 180,700 vs 180,620; tactical d7 449,671 vs 449,613; stalemate d7 872 vs 776; startpos d8 325,352 vs 325,270; stalemate d8 1,549 vs 1,437; kiwipete d7 unchanged 1,539,772) |
+| Regression test | `test_search_futility_never_prunes_a_draw` (new, `src/main.rs`): trap FEN d3/d4/d5 → score 0 + bestmove h1h2. **Passes at margin 50 and at margin 25** — proving the guard, not the margin, fixes F1 |
+
+## F3 (methodology) — margin re-validated on a HELD-OUT set
+
+The original margin-50 selection used the same 7 bench positions that
+validated it. Re-validation on fresh data, procedure fixed before any
+measurement:
+
+- Generator: `tools/e4d_heldout.py`, **seed 20260101** (fresh; repo
+  eval sampling used seed 42, bench FENs are fixed constants).
+  30 FENs: 12 middlegame (final board of 20–44 ply random playouts
+  from startpos), 12 endgame (playouts continued to 5–10 pieces;
+  natural halfmove clocks 60–95), 6 clock-elevated probes (generated
+  FENs rebuilt with clock 90–99 — the F1 region the standard suite
+  structurally cannot see). Filters: `is_valid()`, game not over.
+  FEN list: `tools/e4d_heldout_fens.txt`; comparison driver:
+  `tools/e4d_compare.py`.
+- Binaries compared: reference, margin 50 + draw guard (worktree),
+  margin 100 + draw guard (/tmp build). Fixed depth d6 and d7, nodes +
+  score + bestmove vs reference.
+
+**Results — zero drift for BOTH margins on all 30 held-out positions
+at both depths (total |cp| drift = 0, 0 bestmove changes):**
+
+| depth | group | ref nodes | m50 nodes | m50 Δ | m100 nodes | m100 Δ |
+|---|---|---|---|---|---|---|
+| d6 | all 30 | 3,443,418 | 1,819,729 | **−47.2%** | 2,138,930 | −37.9% |
+| d7 | 12 middlegame | 6,581,873 | 3,520,202 | −46.5% | 3,935,621 | −40.2% |
+| d7 | 12 endgame | 727,252 | 400,126 | −45.0% | 469,280 | −35.5% |
+| d7 | 6 clock probes | 4,358,996 | 2,667,367 | −38.8% | 2,997,286 | −31.2% |
+| d7 | **all 30** | **11,668,121** | **6,587,695** | **−43.5%** | **7,402,187** | **−36.6%** |
+
+Per-position d7 middlegame savings for m50 ranged −34.1%…−75.7%; the
+clock-97 probe (clock05) scored cp0/d5f5 identically for all three
+binaries at d6 and d7 (draw region clean). Notable: held-out savings
+are LARGER than on the bench suite (−47.2% vs −38.7% @d6), and m50
+beats m100 by ~9–10 percentage points at both depths with identical
+(zero) drift.
+
+**Margin recommendation: KEEP margin 50 (with the draw guard).**
+Rationale: the methodology objection (post-hoc selection) is answered
+by the held-out re-validation, which upholds 50 as clean and strictly
+better on nodes than 100 at both depths. Residual risks, honestly
+stated: (a) 30 positions is a small sample; (b) margin 50 at depth 1
+sits below the eval's own maximum one-quiet-move static swing (+55cp,
+knight a1→b3 per the reviewer's PST computation), so a narrow
+alpha ∈ [stand_pat+50, stand_pat+55] window can in principle prune a
+move that would have raised alpha — zero occurrences observed on bench
++ held-out (37 positions × d6/d7) but not proven impossible;
+(c) the **pookie gate remains the final arbiter**. Fallback if the
+gate regresses: margin 100/200 (one-constant change; −37.9%/−36.6%
+held-out nodes, also zero drift, and above the +55cp bound at d1).
+
+## F4 — test strengthened to catch the margin-25 cliff (demonstrated)
+
+`test_search_futility_pruning_keeps_score_and_cuts_nodes` now also
+pins startpos d6 (score cp0, bestmove b1c3) and bookexit1 d6 (cp35) —
+both drift at margin 25 (cp15/g1f3 and cp40). The kiwipete node bound
+deliberately stays one-sided (`< 205,053`): an exact node pin would
+break under siblings' ordering genes (E4-b history changes node
+counts); the score pins are the cliff detector. Demonstration:
+
+- /tmp build at **margin 25 + draw guard**: `cargo test --release
+  futility` → `test_search_futility_pruning_keeps_score_and_cuts_nodes`
+  **FAILED** (`startpos d6 score must stay cp0`) while
+  `test_search_futility_never_prunes_a_draw` **passed** — the test now
+  catches the cliff, and the draw guard holds at every margin.
+- Worktree at margin 50 + draw guard: both tests pass (141 + 4 total).
+
+Reviewer's other F4 suggestions not adopted, with reasons: exact node
+pin `== 105,231` (breaks under E4-b ordering changes at merge — see
+above); a store-policy-under-pruning test (the policy is exercised
+implicitly by every futility test since pruned nodes occur in all of
+them; a dedicated test would need TT introspection the codebase does
+not expose).
+
+## F6 nit — corrected
+
+Test-count arithmetic fixed inline above (was "145 + 4", correct value
+at the time was 146 + 4). Current final state: **141 passed + 4
+integration, 6 pre-existing ignores; 147 + 4 with
+`--include-ignored`; 0 failed everywhere; clippy `--all-targets`
+clean.**
+
+## Updated final recommendation (supersedes the original one)
+
+**KEEP futility pruning at margin 50/100 (depth ≤ 2) WITH the F1 draw
+guard** — held-out-validated: −47.2% @d6 / −43.5% @d7 nodes on 30
+fresh positions, zero score/bestmove drift everywhere (bench + held-out
++ oracles + trap FEN), all 145 tests green, clippy clean. **REVERT
+countermove and LMP** (negative results, reviewer-reproduced 7/7 for
+LMP). Merge conditions that remain with the main agent: F2
+pre-registration addendum, the E4-a PVS node-type gate (+ TT-move/
+killer exclusion) at merge, sibling combination re-benches, and the
+pookie gate as final arbiter (with the F1-region positions — high
+halfmove clock, lost-endgame shuffles — explicitly included per review
+§7).
