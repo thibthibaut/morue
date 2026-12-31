@@ -664,3 +664,24 @@ p-value requirement, **extended 80-game/level gates are running**
 not protocol-minimum ones. The node savings (−54% LMR, −12.5%
 aspiration) are converting to strength at 200ms exactly as the
 time-curve analysis predicted they should.
+
+### Review-fix cycle log (2026-12-31 evening)
+
+The adversarial review layer is earning its keep — three real bugs
+found and fixed this cycle, all logged with evidence:
+- E4-d futility: draw-trap (pruning quiet moves whose child is a
+  50-move/repetition draw). Fixed with a child-draw guard (+0.002%
+  nodes), regression test passes at margin 50 AND 25, held-out
+  30-FEN re-validation zero drift at -47% nodes. Branch e4-d pushed.
+- E5-c mop-up: 300cp material gate fired on dead draws (KBvK/KNvK/
+  KNNvK/wrong-bishop). Fixed with insufficient-material + explicit
+  KNNvK/wrong-bishop exclusions + cohort test. One implementer
+  deviation ACCEPTED by main agent: the KR-vs-2P boundary FEN is
+  tactically lost (not drawn), so the pre-registered threshold was
+  kept. Branch e5-c pushed.
+- E5-b drawish: OCB win guard refuted (7th-rank pawn about to
+  promote gets flattened 4x; 3000/3000 sampled win-in-1 positions).
+  Fix requested (pawn-rank exclusion + non-circular win-guard tests);
+  pending implementer.
+- E2-c revival: re-based onto current main (both terms preserved,
+  constants untouched), zero pins changed, branch e2-c-revival pushed.
