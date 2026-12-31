@@ -148,18 +148,6 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
             options=opponent_options,
         )
         while not board.is_game_over(claim_draw=False) and plies < max_plies:
-            who = "engine" if board.turn == engine_color else "opponent"
-            player = engine if board.turn == engine_color else opponent
-            move, resigned = player.select(board)
-            if resigned:
-                resigned_by = board.turn
-                break
-            if move is None or move not in board.legal_moves:
-                error = f"illegal or null move {move} by {who} at ply {plies}"
-                error_by = who
-                break
-            board.push(move)
-            plies += 1
             if (tb is not None and not board.castling_rights
                     and board.ep_square is None
                     and chess.popcount(board.occupied) <= tb_max_pieces):
@@ -176,6 +164,18 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
                     elif wdl < 0:
                         tb_winner = not board.turn
                     break
+            who = "engine" if board.turn == engine_color else "opponent"
+            player = engine if board.turn == engine_color else opponent
+            move, resigned = player.select(board)
+            if resigned:
+                resigned_by = board.turn
+                break
+            if move is None or move not in board.legal_moves:
+                error = f"illegal or null move {move} by {who} at ply {plies}"
+                error_by = who
+                break
+            board.push(move)
+            plies += 1
     except Exception as exc:  # crash, timeout, broken pipe, init failure
         # `who` names the player whose select() was running; failures
         # before the first select are attributed by constructor
