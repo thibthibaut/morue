@@ -136,6 +136,66 @@ reproduced locally (identical MAE 140.3 → pookie/local consistent):
 - Action proposed: add MAE-on-decisive / Spearman / sign-agreement to
   hl_measure.py permanently and to the ship rule; keep sample as-is.
 
+### E1 — Parallel hypothesis batch: 3 eval terms in pookie worktrees (2026-12-31)
+
+Design mirrors the article's ImageNet selection rounds: same base code
+(8f609a2) → 3 fresh subagent sessions in separate pookie worktrees
+(~/ws/morue-h1/h2/h3, branches e1-h1/h2/h3) → independent implementation
++ measurement on DEV only → shared logs in ~/hl-logs/ that subagents read
+before concluding (cross-reading worked: all three read each other's
+logs/raw outputs, identified merge conflicts, ran combination sims).
+Pre-registered acceptance criteria (in ~/hl-logs/BASELINE.md): decisive
+MAE −5% AND equal MAE regression <2% AND sign agreement no drop AND
+(H1/H2) endgame bucket improves. All must pass.
+
+| Hypothesis | Change | Full MAE | Equal MAE | <10 pc MAE | Dec MAE | Spearman | Sign | Criteria | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | — | 139.6 | 108.1 | 158.8 | 406.5 | 0.286 | 0.747 | — | — |
+| H1 tapered king PST | phase-interpolated MG→EG king table, cap 2400 | **138.5** | **106.9** | **158.3** | 404.9 | **0.294** | **0.755** | 2,3,4 pass; 1 FAIL | REJECT (strict rule) — strongest, zero regressions |
+| H2 passed pawn | rank bonus [0,0,5,10,20,35,60,0] | 141.5 | 111.0 ✗ | 162.0 ✗ | 401.4 | 0.288 | 0.750 | 1/4 | REJECT — exhaustive negative result |
+| H3 bishop pair +30 | flat +30 for ≥2 bishops | 139.6 | 108.2 | 158.9 | 405.5 | 0.291 | 0.751 | 1 FAIL (effect ~20× below bar) | REJECT standalone — direction correct |
+
+Key findings:
+- **C1 (decisive −5%) was miscalibrated for single classic terms**: the
+  decisive subset (|label|≥300) is dominated by high-phase middlegames
+  where endgame terms are inactive by design (H1's diagnosis). No term
+  or simulated combination reached it (best sim: H1+H3 dec 403.9, −0.6%;
+  H2's exhaustive search: best −1.9%).
+- **H1 improves every measured metric** (full, equal, <10, decisive,
+  Spearman, sign) — small but uniformly positive; passes the bucket
+  criterion it targeted (C4). Negative result inside H1: a full-strength
+  classic EG king table REGRESSED <10 (163.4) by adding noise on drawn
+  endgames → mild table + material cap chosen.
+- **H2 exhaustive negative result**: 120k+ table search — no per-rank
+  passed-pawn table passes all criteria; residuals flip sign by subset
+  (equal: −17…−51 cp; decisive: +73…+363 cp); existing PAWN_TABLE
+  already prices advancement. Passed-pawn bonuses are net-negative here.
+- **H3**: feature imbalanced in only 10.9% of positions → ceiling on
+  effect; oracle constant C=160 gives only dec 403.2. Ranking metrics
+  improve (Spearman/sign) — combinable.
+- Simulated combination H1+H3 (offline model validated to the decimal
+  against all four measured configs): full 138.5, eq 107.1, <10 158.4,
+  dec 403.9, sign 0.758 — best full MAE of any combination.
+- Subagent logs: ~/hl-logs/E1-H1.md, E1-H2.md, E1-H3.md (+ raw outputs,
+  sweeps, combination scripts). Diffs left uncommitted in worktrees.
+- Reviewers spawned on H1 diff (h1review1 correctness, h1review2 test
+  coverage) before any merge to main.
+
+### E1 infrastructure incident — void SF baseline (2026-12-31)
+
+First slow-loop baseline (morue vs SF "skill levels" 0/5/10/15/20)
+produced implausible results (morue "winning" 77–95% vs SF skill 20).
+Root cause found by option-matrix testing on pookie: **Stockfish 19's
+UCI_Elo defaults to 1320; setting Skill Level with UCI_LimitStrength
+and without UCI_Elo leaves Elo at 1320 and cripples the engine**
+(kiwipete: bestmove c3d1 knight retreat, eval −251 cp on an equal
+position). Fix: harness now uses --opponent-elo (UCI_LimitStrength +
+UCI_Elo, range 1320–3190); validated monotonic (Elo 1320 lost 0–4 vs
+full SF). Old log preserved as ~/hl-logs/sf_baseline_VOID_skilllevel.log;
+new baseline running with ladder 1320/1800/2500/full × 20 games @100ms
+(~/hl-logs/sf_baseline_elo.log). Lesson logged for the paper: validate
+measurement harnesses against implausible results before trusting them.
+
 ### E<n> — <short title>
 - Date:
 - Commit: (engine binary measured)
@@ -153,3 +213,4 @@ reproduced locally (identical MAE 140.3 → pookie/local consistent):
 |----|------|--------|--------|-------------|---------|-----------|-----------|----------|
 | A1 | 2026-12 | c926baa | TT+killers+null-move+draws | n/a | n/a | n/a | fixed-depth 50% A/B | kept (efficiency) |
 | E0 | 2026-12-31 | 7484ecb | baseline BasicEval | **140.3** | 139.6 | 160.5 | not measured | baseline |
+| E1 | 2026-12-31 | 8f609a2 | 3-hypothesis parallel batch (H1 tapered king / H2 passed pawn / H3 bishop pair) | sealed | 138.5 (H1) | 158.3 (H1) | baseline running (Elo ladder) | all 3 REJECT under pre-registered rule; H1 strongest, zero regressions — merge pending review + criteria decision |
