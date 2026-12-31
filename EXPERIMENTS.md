@@ -329,7 +329,7 @@ merge conflict in the mirror-test FEN array + evaluate() initializer).
 | Hypothesis | Target | No-regr. | Dev full MAE | Spearman | Sign | Decisive | Verdict |
 |---|---|---|---|---|---|---|---|
 | baseline (post-H1) | — | — | 138.5 | 0.294 | 0.755 | 404.9 | — |
-| E2-a bishop pair +40 | **PASS** (ρ≥0.299, sign≥0.758) | pass | 138.6 | **0.300** | **0.760** | 403.6 | **KEEP candidate** — gates running |
+| E2-a bishop pair +40 | **PASS** (ρ≥0.299, sign≥0.758) | pass | 138.6 | **0.300** | **0.760** | 403.6 | **MERGED** (32e4ae1 → main 0086ee3) |
 | E2-b pawn shield | FAIL (215.8 vs ≤211.0, sim-proven unreachable) | pass | 138.8 | 0.302 | 0.758 | 402.0 | revert per rule |
 | E2-c doubled+isolated (20/8) | FAIL both bars (sim-proven) | pass | **137.6** | 0.301 | 0.756 | 405.0 | revert per rule |
 | E2-d rook open/semi file (25/15) | FAIL (216.0 vs ≤211.0; global min 214.5) | pass (17 checks) | 138.7 | 0.300 | 0.762 | 402.8 | revert per rule |
@@ -370,6 +370,17 @@ SF19 @100ms, main vs E2-a on identical protocol,
   same keep standard as H1 (no evidence of regression, consistent
   metric gains). Reviewer spawned on the diff (e2a-review); merge
   pending its verdict.
+- Reviewer verdict (e2a-review): **YES, safe to merge**, no blockers
+  or majors; independently re-implemented the eval in a script and
+  recomputed all ~30 pinned FEN values exactly. Nits applied before
+  merge: (1) comment reworded — implementation is count-based (any two
+  bishops, incl. same-colored via promotion), not "covers both color
+  complexes"; (2) 5-line sim-metrics comment on BISHOP_PAIR_BONUS
+  shortened to a one-line rationale + pointer to this log (metrics
+  would rot in code); (3) explicit 2v2-cancellation test added
+  ("b3k2b/8/8/8/8/8/8/B3K2B w - - 0 1" → 0, value verified against
+  the e2-a binary). Merged as 32e4ae1 (branch e2-a) → main merge
+  commit 0086ee3; local cargo test --release 139+4 pass, clippy clean.
 
 E3-perf (quiescence reorder + captures-only gen, variant C —
 exactness-preserving): worktree ~/ws/morue-e3perf (branch e3-perf),
