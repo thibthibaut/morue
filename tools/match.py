@@ -19,6 +19,7 @@ Usage (from the repo root; a release build is much faster):
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent random --games 8
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent greedy --games 8
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --games 2 --movetime 50
+  uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --opponent-skill 5 --games 20 --movetime 100
 """
 
 import argparse
@@ -84,10 +85,13 @@ class GreedyPlayer:
 class EnginePlayer:
     """Drives the morue binary over UCI with a fixed movetime."""
 
-    def __init__(self, path, movetime_s, timeout_s=10.0):
+    def __init__(self, path, movetime_s, timeout_s=10.0, options=None):
         # python-chess waits timeout_s + movetime for bestmove, so
         # timeout_s is the margin over the engine's own budget
         self.engine = chess.engine.SimpleEngine.popen_uci(path, timeout=timeout_s)
+        if options:
+            # e.g. {"UCI_LimitStrength": True, "Skill Level": 5} for Stockfish
+            self.engine.configure(options)
         self.limit = chess.engine.Limit(time=movetime_s)
 
     def select(self, board):
@@ -103,17 +107,18 @@ class EnginePlayer:
             pass
 
 
-def make_opponent(name, rng, engine_path, movetime_s):
+def make_opponent(name, rng, engine_path, movetime_s, options=None):
     if name == "random":
         return RandomPlayer(rng)
     if name == "greedy":
         return GreedyPlayer(rng)
     if name == "engine":
-        return EnginePlayer(engine_path, movetime_s)
+        return EnginePlayer(engine_path, movetime_s, options=options)
     raise ValueError(f"unknown opponent {name}")
 
 
-def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_plies):
+def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_plies,
+              opponent_engine_path=None, opponent_options=None):
     """Play one game and return its result from the engine's
     perspective. Errors are recorded, not raised; error_by names the
     side at fault ("engine" or "opponent")."""
@@ -128,7 +133,10 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
     who = None
     try:
         engine = EnginePlayer(engine_path, movetime_s)
-        opponent = make_opponent(opponent_name, rng, engine_path, movetime_s)
+        opponent = make_opponent(
+            opponent_name, rng, opponent_engine_path or engine_path, movetime_s,
+            options=opponent_options,
+        )
         while not board.is_game_over(claim_draw=False) and plies < max_plies:
             who = "engine" if board.turn == engine_color else "opponent"
             player = engine if board.turn == engine_color else opponent
@@ -184,6 +192,10 @@ def main():
     )
     parser.add_argument("--engine", required=True, help="path to the morue binary")
     parser.add_argument("--opponent", choices=["random", "greedy", "engine"], required=True)
+    parser.add_argument("--opponent-engine", default=None,
+                        help="path to the opponent engine binary (default: same as --engine)")
+    parser.add_argument("--opponent-skill", type=int, default=None,
+                        help="opponent UCI skill level 0-20 (sends UCI_LimitStrength + Skill Level)")
     parser.add_argument("--games", type=int, default=8)
     parser.add_argument("--movetime", type=int, default=100, help="engine movetime in ms")
     parser.add_argument("--seed", type=int, default=42)
@@ -195,12 +207,17 @@ def main():
         parser.error("--movetime must be >= 1 ms")
     if args.max_plies < 1:
         parser.error("--max-plies must be >= 1")
+    if args.opponent_skill is not None and not 0 <= args.opponent_skill <= 20:
+        parser.error("--opponent-skill must be in 0..20")
     if args.games % 2 == 1:
         print("note: odd --games leaves the color split unbalanced", file=sys.stderr)
 
     rng = random.Random(args.seed)
     movetime_s = args.movetime / 1000
-    self_play = args.opponent == "engine"
+    self_play = args.opponent == "engine" and not args.opponent_engine
+    opponent_options = None
+    if args.opponent_skill is not None:
+        opponent_options = {"UCI_LimitStrength": True, "Skill Level": args.opponent_skill}
     counts = {"win": 0, "draw": 0, "loss": 0, "error": 0}
     by_color = {
         chess.WHITE: {"win": 0, "draw": 0, "loss": 0, "error": 0},
@@ -212,7 +229,9 @@ def main():
     for game_index in range(args.games):
         engine_color = chess.WHITE if game_index % 2 == 0 else chess.BLACK
         game = play_game(
-            args.engine, movetime_s, args.opponent, engine_color, rng, args.max_plies
+            args.engine, movetime_s, args.opponent, engine_color, rng, args.max_plies,
+            opponent_engine_path=args.opponent_engine,
+            opponent_options=opponent_options,
         )
         color = "white" if engine_color == chess.WHITE else "black"
         result = game["result"]
