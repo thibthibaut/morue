@@ -355,6 +355,42 @@ merge conflict in the mirror-test FEN array + evaluate() initializer).
   outputs). E2-b documented an E3 candidate: condition the
   missing-shield penalty on an enemy rook/queen on that file.
 
+### E2-a gate results + E3-perf verification (2026-12-31)
+
+E2-a slow-loop gates (40-game book-exit paired + TB adjudication vs
+SF19 @100ms, main vs E2-a on identical protocol,
+~/hl-logs/e2a_gates.log):
+- vs SF Elo 1800: main 45.0% (18/40) vs E2-a 40.0% (16/40), −5.0pp,
+  z=−0.45, p=0.651
+- vs SF Elo 2500: main 6.2% (2.5/40) vs E2-a 16.2% (6.5/40), +10.0pp,
+  z=1.42, p=0.157
+- pooled 80 games: main 25.6% vs E2-a 28.1%, +2.5pp, z=0.36, p=0.721
+- Conclusion: no significant difference in either direction; combined
+  with the dev target PASS and heldout improvement, E2-a meets the
+  same keep standard as H1 (no evidence of regression, consistent
+  metric gains). Reviewer spawned on the diff (e2a-review); merge
+  pending its verdict.
+
+E3-perf (quiescence reorder + captures-only gen, variant C —
+exactness-preserving): worktree ~/ws/morue-e3perf (branch e3-perf),
+variant C selected over the subagent's variant A after the
+stalemate test failure exposed the cutoff∧stalemate unsoundness
+(beta>0). Variant C takes the early stand-pat cutoff only when
+beta<=0 (bound stays valid at stalemate), keeps the old exact order
+when beta>0, and falls back to full gen for the terminal check when
+captures are empty. Verified on pookie: 138+4 tests pass (incl.
+stalemate + perft); fixed-depth identity byte-exact vs main
+(kiwipete d5 cp40/351397 nodes both; stalemate FEN d6 cp0/974 both);
+bench @100ms nps 1.7–2.9× main; bench @200ms depth gains materialize
+(kiwipete d2→d3, bookexit1 d3→d5, startpos 2.2× nps); search-eval
+MAE @30ms no regression (123.5 vs 124.7, rho 0.479 vs 0.465, mean
+depth 5.3 vs 4.8). Slow-loop gate running:
+~/hl-logs/e3perf_gate.log (main vs E3-perf, 40 games @1800 + @2500,
+book-exit paired + TB). Local variant A (subagent's, stalemate-blind)
+measured 2.7–4.6× but fails test_search_stalemate_at_horizon —
+rejected on correctness grounds; variant C keeps ~60–75% of its
+speedup with full exactness.
+
 ### External research: Reckless engine (2026-12-31) — idea borrow-list
 
 Subagent researched github.com/codedeliveryservice/Reckless (cloned
