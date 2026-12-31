@@ -67,3 +67,15 @@ search ordering too.
   any oracle failure rejects the pruning variant); eval.rs
   untouched; score deltas flagged if >50cp; perft unaffected
   (movegen untouched).
+
+## Amendment A4 (2026-12-31, logged in BASELINE_E3.md §5 by reference)
+
+Uniform noise band for search-MAE guards, defined from standard
+errors BEFORE seeing E3-c results and applied to all experiments
+alike: MAE over the 2000-position screen has SE ≈ 2–3cp, so
+"no regression" means **MAE within +2% and Spearman within −0.01**
+of the reference (the same band E3-a's guard was pre-registered
+with). E3-a screen: 101.0 vs 101.2 (−0.2%), rho 0.449 vs 0.450 →
+PASS (neutral). E3-b screen: 102.2 vs 101.2 (+1.0%), rho 0.446 vs
+0.450 → PASS (neutral, within band). The decisive strength criterion
+remains the @200ms slow-loop gate (rule e) for every candidate.

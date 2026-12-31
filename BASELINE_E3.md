@@ -173,6 +173,10 @@ implementations and reviews were seen. Each states what was known when.
   arm of record_correction, requested from the implementer; target
   unlikely per the verified +20–30% node headwind — REVERT per
   protocol if the gate fails).
+- **A4 (uniform MAE noise band):** see BASELINE_E4.md — MAE within +2%
+  and Spearman within −0.01 = "no regression" for all search-MAE
+  guards (SE-based, defined before E3-c results; E3-a and E3-b
+  screens both PASS as neutral).
 - **Merge order plan:** e3b first (exactness-proven), then e3a
   (re-verify oracles + re-bench on the combination — e3b's root window
   changes how often e3a's re-search fires), e3c last and only if it
