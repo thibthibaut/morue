@@ -79,3 +79,22 @@ with). E3-a screen: 101.0 vs 101.2 (−0.2%), rho 0.449 vs 0.450 →
 PASS (neutral). E3-b screen: 102.2 vs 101.2 (+1.0%), rho 0.446 vs
 0.450 → PASS (neutral, within band). The decisive strength criterion
 remains the @200ms slow-loop gate (rule e) for every candidate.
+
+## Amendment A5 (2026-12-31, transparent process log)
+
+E4-d (futility pruning, maverick explorer) and E4-e (make/unmake
+optimizer) were spawned AFTER this document was written, as part of
+the user-approved "more subagents, more creativity" expansion. Their
+acceptance criteria were defined in their spawn briefs and logs
+rather than here — a process deviation, logged honestly:
+- E4-d target (from brief): node reduction with zero score drift on
+  the bench suite + oracles unchanged; reviewer e4d-review found the
+  margin gene was selected post-hoc on the validation set (F3) and a
+  draw-trap bug (F1, reproduced with a concrete FEN; fix verified at
+  +0.002% nodes). Merge candidate pending the fix + held-out
+  validation + pookie gate.
+- E4-e target (from brief): fixed-depth time reduction with
+  byte-identical nodes/scores (semantics preservation as the
+  correctness proof); reviewer e4e-review: SAFE TO MERGE, reproduced
+  −27% time and 350M-node perft identity old-vs-new. Pookie must
+  confirm the timing magnitude (local timing was noise-flagged).
