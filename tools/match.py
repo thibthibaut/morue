@@ -19,7 +19,7 @@ Usage (from the repo root; a release build is much faster):
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent random --games 8
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent greedy --games 8
   uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --games 2 --movetime 50
-  uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --opponent-skill 5 --games 20 --movetime 100
+  uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent engine --opponent-engine /path/to/stockfish --opponent-elo 1800 --games 20 --movetime 100
 """
 
 import argparse
@@ -194,8 +194,10 @@ def main():
     parser.add_argument("--opponent", choices=["random", "greedy", "engine"], required=True)
     parser.add_argument("--opponent-engine", default=None,
                         help="path to the opponent engine binary (default: same as --engine)")
-    parser.add_argument("--opponent-skill", type=int, default=None,
-                        help="opponent UCI skill level 0-20 (sends UCI_LimitStrength + Skill Level)")
+    parser.add_argument("--opponent-elo", type=int, default=None,
+                        help="opponent UCI_Elo 1320-3190 (sends UCI_LimitStrength + UCI_Elo; "
+                             "Stockfish: do NOT use Skill Level alone - with UCI_LimitStrength "
+                             "the default UCI_Elo=1320 overrides it and cripples the engine)")
     parser.add_argument("--games", type=int, default=8)
     parser.add_argument("--movetime", type=int, default=100, help="engine movetime in ms")
     parser.add_argument("--seed", type=int, default=42)
@@ -207,8 +209,8 @@ def main():
         parser.error("--movetime must be >= 1 ms")
     if args.max_plies < 1:
         parser.error("--max-plies must be >= 1")
-    if args.opponent_skill is not None and not 0 <= args.opponent_skill <= 20:
-        parser.error("--opponent-skill must be in 0..20")
+    if args.opponent_elo is not None and not 1320 <= args.opponent_elo <= 3190:
+        parser.error("--opponent-elo must be in 1320..3190")
     if args.games % 2 == 1:
         print("note: odd --games leaves the color split unbalanced", file=sys.stderr)
 
@@ -216,8 +218,8 @@ def main():
     movetime_s = args.movetime / 1000
     self_play = args.opponent == "engine" and not args.opponent_engine
     opponent_options = None
-    if args.opponent_skill is not None:
-        opponent_options = {"UCI_LimitStrength": True, "Skill Level": args.opponent_skill}
+    if args.opponent_elo is not None:
+        opponent_options = {"UCI_LimitStrength": True, "UCI_Elo": args.opponent_elo}
     counts = {"win": 0, "draw": 0, "loss": 0, "error": 0}
     by_color = {
         chess.WHITE: {"win": 0, "draw": 0, "loss": 0, "error": 0},
