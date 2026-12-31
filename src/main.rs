@@ -1713,6 +1713,88 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_search_lmr_reduces_nodes() {
+        // LMR reduces late quiet moves at interior nodes with
+        // depth >= LMR_MIN_DEPTH, so a depth-6 search exercises it in
+        // the last iteration. Measured on startpos at depth 6:
+        // 63_444 nodes without LMR (reference binary), 55_515 with
+        // LMR, same score (0) and best move (b1c3) either way. The
+        // bound sits between the two so that disabling LMR fails
+        // here. Re-measure if the eval, the ordering or the LMR
+        // genes change.
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let result = search(&board, &BasicEval, 6, None, None);
+        assert_eq!(result.depth, 6, "all depths complete without a time limit");
+        assert_eq!(result.score, 0, "startpos depth 6 scores 0 with LMR");
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 1, 18, None)), // b1c3
+            "LMR keeps the reference best move at depth 6"
+        );
+        assert!(
+            result.nodes < 60_000,
+            "LMR must shrink late-move subtrees; got {} nodes",
+            result.nodes
+        );
+    }
+
+    #[test]
+    fn test_search_lmr_keeps_shallow_mates_exact() {
+        // LMR never reduces below interior depth LMR_MIN_DEPTH (5),
+        // so iterative-deepening iterations up to depth 5 are
+        // identical to a search without LMR: a mate in 3 (mate at
+        // ply 5) is found at depth 5 with the exact mate score, the
+        // reference best move and the reference node count (measured
+        // against the reference binary: 15_438 and 9_503 nodes).
+        // This pins the exemption that keeps shallow iterations
+        // exact; reducing at lower remaining depth breaks it.
+        for (fen, from, to, nodes) in [
+            ("1R6/8/8/8/8/7k/4K3/8 w - - 0 1", 12, 21, 15_438), // e2f3
+            ("k7/8/8/1K6/8/8/8/1R6 w - - 0 1", 33, 41, 9_503),  // b5b6
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            let result = search(&board, &BasicEval, 5, None, None);
+            assert_eq!(result.score, MATE_SCORE - 5, "mate in 3 at depth 5: {fen}");
+            assert_eq!(result.depth, 5, "the mate is found at depth 5: {fen}");
+            assert_eq!(
+                result.best_move,
+                Some(find_move(&board, from, to, None)),
+                "the mating move is found: {fen}"
+            );
+            assert_eq!(
+                result.nodes, nodes,
+                "iterations up to depth 5 match the reference exactly: {fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_search_lmr_tactical_score_sane() {
+        // The tactical bench position at depth 6 (LMR active in the
+        // last iteration) keeps the reference score and best move.
+        // Measured: cp 5 and b1c3 with 129_966 nodes with LMR vs
+        // 195_752 without. LMR is a heuristic approximation, so this
+        // pins the measured values rather than demanding identity at
+        // every depth. Re-measure if the eval or ordering change.
+        let board = Board::from_fen(
+            "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 0 1",
+        )
+        .unwrap();
+        let result = search(&board, &BasicEval, 6, None, None);
+        assert_eq!(result.score, 5, "tactical depth 6 score is unchanged by LMR");
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 1, 18, None)), // b1c3
+            "LMR keeps the reference best move on the tactical position"
+        );
+        assert!(
+            result.nodes < 150_000,
+            "LMR must shrink the tactical subtree; got {} nodes",
+            result.nodes
+        );
+    }
+
     // ---- UCI ----
 
     #[test]

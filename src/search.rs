@@ -46,6 +46,25 @@ const NULL_MOVE_REDUCTION: u32 = 2;
 // with a null key inside the null subtree).
 const NULL_PATH_MARKER: u64 = 0x4E55_4C4C_4D4F_5645; // "NULLMOVE"
 
+// Late move reductions: moves late in the ordering are searched at a
+// reduced depth first, and a fail-high on the reduced search triggers
+// a full-depth re-search. Exemptions keep tactically sensitive moves
+// at full depth: the TT move, killers, captures, promotions, moves
+// that give check, and any move while the side to move is in check.
+//
+// The minimum depth is deliberately high: reductions only happen at
+// interior depth >= 5, so iterative-deepening iterations up to depth
+// 5 are identical to a search without LMR. That keeps the shallow
+// mate and stalemate oracles exact (measured: the KRK mate-in-3
+// positions at depth 5 return the same score, move and node count as
+// the reference binary); lower values were measured to miss a
+// mate-in-3 at depth 5. The reduced search also stays well above
+// quiescence (reduced depth >= 3), so a reduction never drops a move
+// straight into the capture-only horizon.
+const LMR_MIN_DEPTH: u32 = 5;
+const LMR_REDUCTION: u32 = 1;
+const LMR_LATE_INDEX: usize = 4;
+
 // The 50-move rule: 100 halfmoves without a pawn move or capture.
 pub(crate) const FIFTY_MOVE_LIMIT: u32 = 100;
 
@@ -290,11 +309,34 @@ impl Searcher<'_> {
         // promotions, quiets)
         prioritize(&mut moves, &[tt_best]);
 
+        let in_check = is_in_check(board);
         let mut best_move = None;
-        for m in moves {
+        for (index, m) in moves.into_iter().enumerate() {
             let child = board.make_move(&m);
             self.path.push(child.key());
-            let score = -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true);
+            // LMR: a late move that is tactically quiet gets a
+            // reduced-depth search first. The gives-check test comes
+            // last: it is the expensive one and only matters when
+            // every cheaper exemption passed.
+            let reduce = depth >= LMR_MIN_DEPTH
+                && index >= LMR_LATE_INDEX
+                && !in_check
+                && !board.is_capture(&m)
+                && m.promotion().is_none()
+                && Some(m) != tt_best
+                && !self.killers[ply_index].contains(&Some(m))
+                && !is_in_check(&child);
+            let mut score = if reduce {
+                -self.negamax(&child, depth - 1 - LMR_REDUCTION, ply + 1, -beta, -alpha, true)
+            } else {
+                -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true)
+            };
+            if reduce && !self.stopped && score >= beta {
+                // The reduced search failed high: the reduction may
+                // have hidden the move's real strength, so re-search
+                // at full depth.
+                score = -self.negamax(&child, depth - 1, ply + 1, -beta, -alpha, true);
+            }
             self.path.pop();
             if self.stopped {
                 return 0;
