@@ -1,0 +1,177 @@
+{
+ "n_games": 24,
+ "max_plies": 160,
+ "old_counts": {
+  "loss": 5,
+  "draw": 13,
+  "win": 6
+ },
+ "corrected_counts": {
+  "loss": 5,
+  "draw": 12,
+  "win": 6,
+  "adjudicated": 1
+ },
+ "cuts": {
+  "total": {
+   "n": 24,
+   "old": {
+    "loss": 5,
+    "draw": 13,
+    "win": 6
+   },
+   "corrected": {
+    "loss": 5,
+    "draw": 12,
+    "win": 6,
+    "adjudicated": 1
+   }
+  },
+  "suite=book": {
+   "n": 12,
+   "old": {
+    "loss": 5,
+    "draw": 4,
+    "win": 3
+   },
+   "corrected": {
+    "loss": 5,
+    "draw": 3,
+    "win": 3,
+    "adjudicated": 1
+   }
+  },
+  "suite=endgame": {
+   "n": 12,
+   "old": {
+    "win": 3,
+    "draw": 9
+   },
+   "corrected": {
+    "win": 3,
+    "draw": 9
+   }
+  },
+  "sf2500": {
+   "n": 8,
+   "old": {
+    "loss": 2,
+    "draw": 5,
+    "win": 1
+   },
+   "corrected": {
+    "loss": 2,
+    "draw": 5,
+    "win": 1
+   }
+  },
+  "sf1800": {
+   "n": 16,
+   "old": {
+    "loss": 3,
+    "win": 5,
+    "draw": 8
+   },
+   "corrected": {
+    "loss": 3,
+    "win": 5,
+    "draw": 7,
+    "adjudicated": 1
+   }
+  },
+  "book sf2500": {
+   "n": 4,
+   "old": {
+    "loss": 2,
+    "draw": 2
+   },
+   "corrected": {
+    "loss": 2,
+    "draw": 2
+   }
+  },
+  "book sf1800": {
+   "n": 8,
+   "old": {
+    "loss": 3,
+    "win": 3,
+    "draw": 2
+   },
+   "corrected": {
+    "loss": 3,
+    "win": 3,
+    "draw": 1,
+    "adjudicated": 1
+   }
+  },
+  "endgame sf2500": {
+   "n": 4,
+   "old": {
+    "win": 1,
+    "draw": 3
+   },
+   "corrected": {
+    "win": 1,
+    "draw": 3
+   }
+  },
+  "endgame sf1800": {
+   "n": 8,
+   "old": {
+    "draw": 6,
+    "win": 2
+   },
+   "corrected": {
+    "draw": 6,
+    "win": 2
+   }
+  }
+ },
+ "corrections": [
+  "game 9 (book sf1800): hit the 160-ply cap with the game undecided (final FEN 1k6/4b3/7p/7P/1p4B1/1P2p3/5p2/5K2 b - - 15 81) but was recorded as result='1/2-1/2' morue_result='draw' \u2014 reclassified as ADJUDICATED, not a real draw"
+ ],
+ "adjudicated_games": [
+  9
+ ],
+ "normal_games_verified": 23,
+ "normal_games_total": 23,
+ "class_counts_old": {
+  "positional/eval (no immediate tactic)": 3,
+  "eval misjudgment": 2
+ },
+ "class_counts_new": {
+  "positional/eval (no immediate tactic)": 2,
+  "endgame misunderstanding": 2,
+  "eval misjudgment": 1
+ },
+ "class_changes": [
+  {
+   "game_idx": 2,
+   "old": "positional/eval (no immediate tactic)",
+   "new": "endgame misunderstanding",
+   "rule_change": {
+    "old_rule_endgame": false,
+    "canonical_endgame": true,
+    "changed": true,
+    "pieces": 15,
+    "non_pawn_material": 2300,
+    "queens": 0
+   }
+  },
+  {
+   "game_idx": 11,
+   "old": "eval misjudgment",
+   "new": "endgame misunderstanding",
+   "rule_change": {
+    "old_rule_endgame": false,
+    "canonical_endgame": true,
+    "changed": true,
+    "pieces": 16,
+    "non_pawn_material": 2150,
+    "queens": 0
+   }
+  }
+ ],
+ "inputs_modified": false,
+ "engines_run": false
+}
