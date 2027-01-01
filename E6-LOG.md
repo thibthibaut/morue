@@ -406,3 +406,67 @@ working-tree state (read-only `git status`) shows:
 **Recommendation: KEEP (V2b), pending the main agent's pookie screen of the
 pre-registered MAE targets (full dev + sealed heldout) — those targets are
 screened later by the main agent on pookie, not here.**
+
+---
+
+## Addendum (2027-01-01, post-review): amendment A6 response, branch e6-b2, fixed-depth A/B evidence
+
+Review: `E6-REVIEW.md` (committed on this branch) — verdict **SCREEN WITH FIXES**, no
+blockers; every quantitative claim independently reproduced. Amendment A6
+(`BASELINE_E6.md`, main @ 7c895da): (1) the **sealed heldout is now the PRIMARY
+accept/reject signal** for tuned weights (full dev burned for variant selection —
+disclosed in §4); (2) **PST_SCALE 100→50 requires a winrate gate + fixed-depth A/B
+before any merge** (reviewer: Spearman 0.2995→0.2929, decisive bucket up on all
+slices); PAIR=29-only branch **e6-b2** is the standalone fallback. Actions taken on
+the main agent's explicit instruction (superseding the original no-commit rule for
+these two branches):
+
+1. **Branch e6-b committed and pushed as-is** (V2b unchanged): commit `0cd61a8`
+   (code + tools + slices + logs + review file). A log addendum commit follows
+   below.
+2. **Branch e6-b2 created from current main** (53b2ab6; `src/` verified identical
+   to the E6-b base 4973875 by diff): **PAIR=29 ONLY** — `PST_SCALE` stays 100
+   (gene present, identity), `KING_TAPER_CAP` 2400, material unchanged — plus the
+   behavior-preserving gene-block refactor. Worktree `/Users/thibaut/ws/morue-e6b2`.
+   Verification: 139+4 tests pass (4 hand-computed bishop-pair pins updated:
+   660→649, −660→−649, 990→979, 350→339; all other 44 pin cases verified
+   unchanged via the independent oracle with PST_SCALE=100/PAIR=29 overrides),
+   clippy clean, bench d6 max |Δ| 11 cp with no bestmove flips, oracles
+   **byte-identical to reference** (KRK mate3 e2f3 15438 nodes; stalemate cp0
+   e6f7 nodes 258/974/2568 — no bishops in that position so PAIR never fires),
+   self-play 8W 0D 0L vs greedy. Static MAE vs reference (main's
+   `tools/static_mae.py` + canonical buckets): full dev **138.4578 vs 138.6132
+   (−0.11%)**, decisive 403.95 vs 403.62 (+0.08%), **Spearman 0.298 vs 0.300**
+   (no shrinkage signature); heldout-local **141.1000 vs 141.4225 (−0.23%)**,
+   decisive −0.04%; subsample 139.0750 vs 139.2260. Committed and pushed as
+   branch **e6-b2** (commit `ef6efc9`); log: `E6-LOG.md` on that branch.
+3. **Fixed-depth A/B (reviewer MAJOR-2 demand; local evidence only — the @200 ms
+   slow-loop gate remains a pookie exclusive-window item per the ship rule
+   PLAN.md:92)**: `tools/fastgate.sh` (main worktree) run from this worktree,
+   A = V2b binary, B = reference `/Users/thibaut/ws/morue-main-ref/moruesec`,
+   depth 6, FEN file = first 20 lines of `/tmp/book_exits.fen` (sha256
+   `40f0dac5d7b059e329525bb9f01beb85107f2122c4d9033d3905e014e3e3b85e`),
+   jobs 4, games-per-fen 2 (colors-reversed pairs → 40 games), max-plies 250
+   (fastgate default). Fixed depth ⇒ deterministic; run under heavy sibling
+   load (load avg up to 16) which affects only wall time.
+   - **V2b vs reference: 19.5/40 = 48.8%** from V2b's perspective.
+   - **PST_SCALE-isolation control, V2b vs e6-b2** (same PAIR=29 both sides,
+     PST 50 vs 100): **19.5/40 = 48.8%** — identical score.
+   Interpretation: statistically even at n=40 (SE ≈ 8%) in both matchups — no
+   depth-6 playing-strength regression detectable from PST_SCALE=50 (nor from
+   the PAIR change), but n=40 cannot exclude small effects; the binding
+   strength gate remains the @200 ms slow-loop window on pookie per A6 and the
+   ship rule. Note: the main agent was running a complementary A/B
+   (A = reference, max-plies 150) concurrently; both runs are independent
+   (separate temp dirs) and deterministic.
+4. **PRs opened** (project-owner agency workflow): one PR per branch, base
+   `main`, bodies with verification evidence and expected metrics — URLs in the
+   final session message. Opening a PR does not merge it; screens/gates decide.
+
+Binding protocol notes going forward (A6): sealed heldout (11,694, never
+touched locally) is the primary accept/reject signal; full dev is confirmation
+only (expected V2b numbers: 135.0403 / 101.99 / 156.78 / 409.88, deterministic);
+watch the sealed-heldout **decisive bucket** (local trend +1.5…+1.9%; >+2% →
+reject) and **static Spearman** (reviewer full-dev Δ −0.0066; A4-style −0.01
+band); if the PST_SCALE winrate gate fails, merge **e6-b2** instead (exactly
+"revert PST_SCALE to 100, keep PAIR=29 + refactor + tools").
