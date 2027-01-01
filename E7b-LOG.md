@@ -379,6 +379,31 @@ during position/go is FATAL (rejected-FEN stale-board fail-open guard);
 consumers must require it and match N, suite SHA, engine SHA, and depth.
 Any failure/crash exits nonzero and leaves NO success sentinel.
 
+**Master PRE-START comparator amendment (recorded before any G1 run):**
+- The upcoming comparator invocation selects **`--nps-mode flag`**. An nps
+  regression **>3% is a noise FLAG, not a sole GATE_FAIL**. `strict` remains
+  available and preserves the original `nps regression <=3%` GATE_FAIL bar;
+  `--nps-mode` is required with no default, so omission is a usage error
+  (exit 2). This amendment does not apply retroactively to any completed run
+  (none has occurred).
+- Primary arm nps is **ratio-of-sums** over all 396 rows:
+  `nps_arm = Σnodes / Σwall_s`, with
+  `nps_regression = (nps_ref − nps_cand) / nps_ref` (positive = candidate
+  slower). Per-row `nodes/wall_s` min/mean/max and the cp-cp-only aggregate
+  are secondary reported statistics, not replacement gates.
+- Mate preservation is strengthened to **identical kind + score + bestmove**.
+  Mate/cp kind mismatches and mate/mate score or bestmove mismatches are
+  strict GATE_FAIL; mate scores are never converted to cp. `n_mate_depth_diff`
+  is report-only.
+- **No other bar is altered**: inclusive `|ref score| >=300` zero-flip gate,
+  `|mean signed| <=5cp`, report-only mean absolute delta and `|delta|>50`
+  count, below-threshold bestmove differences, exact 398-line/header/FEN/
+  order/sentinel/engine-SHA validation, and aggregate-only deterministic
+  output remain as pre-committed. The implementation is
+  `experiments/e7b/g1_compare_d6.py` under pr24-driver-review binding spec
+  §0–7; its exact content SHA and full argv are pinned in
+  `E7B-G1-R5-RUNBOOK-DRAFT.md` before any token.
+
 ### G2 — PRE-COMMITTED fresh-232k holdout bars (NOT RUN — no token; UNAUTHORIZED until the master attaches the final fresh-panel A7/Holm amendment)
 
 Pre-committed before any run on the fresh 232,000-position holdout:
