@@ -237,20 +237,19 @@ const KING_TABLE_ENDGAME: [i32; 64] = [
 ];
 
 // ---------------------------------------------------------------------------
-// E6-c endgame recognizers, lean review package (KBNK + fortress;
-// the queen-vs-pawn win bonus and its oracle evidence stay in PR #6
-// for comparison; full experiment log: E6-LOG.md there).
+// E6-c endgame recognizer, KBNK-only minimal draft (unverified:
+// constructed by deletion from the verified e6-c-lean branch; no
+// cargo run since the CPU token was revoked). The pawn-fence cap and
+// the queen-vs-pawn bonus stay in PR #14 / PR #6 for comparison.
 //
-// Eval-level recognizers from the ICCA scout report (experiments/
-// icca-scout.md, ideas #2 and #3), with the published conditions
-// verified against the primary sources (chessprogramming.org
-// "KBNK Endgame", "Blockage Detection", "Fortress").
+// Eval-level recognizer from the ICCA scout report (experiments/
+// icca-scout.md, idea #3), published condition verified against the
+// primary source (chessprogramming.org "KBNK Endgame").
 //
-// WIN-FLIP PROTECTION (the E5-b OCB lesson) is the critical guard.
-// No recognizer here can flip the sign of a score: the KBNK scale
-// never reaches zero, and the fortress recognizer caps the advantaged
-// side at FORTRESS_DRAW_CAP through cap_advantage's sign-preserving
-// min/max form (it reduces the advantage to the cap, never past zero).
+// WIN-FLIP PROTECTION (the E5-b OCB lesson): the scale never reaches
+// zero (d <= 7 < KBNK_SCALE_BASE) and applies only to scores already
+// favoring the attacker, so a KBNK win can never be zeroed, capped or
+// sign-flipped — the guard holds by construction.
 // ---------------------------------------------------------------------------
 
 // Index of a color in the census arrays (White = 0, Black = 1).
@@ -303,29 +302,13 @@ pub(crate) fn manhattan(a: i32, b: i32) -> i32 {
     (a % 8 - b % 8).abs() + (a / 8 - b / 8).abs()
 }
 
-// Cap one side's advantage at `cap` centipawns without ever increasing
-// the absolute score or flipping its sign: a White advantage above cap
-// is reduced to cap, a Black advantage below -cap is raised to -cap,
-// and scores already favoring the other side are untouched. The
-// min/max form is exactly odd-symmetric, so mirror symmetry of the
-// eval is preserved.
-pub(crate) fn cap_advantage(score: i32, side: Color, cap: i32) -> i32 {
-    match side {
-        Color::White => score.min(cap),
-        Color::Black => score.max(-cap),
-    }
-}
-
-// Apply every recognizer whose exact material signature matches.
-// Each recognizer either leaves the score untouched or reduces one
-// side's advantage; none can flip the sign of the score.
+// Apply the recognizer whose exact material signature matches.
+// It either leaves the score untouched or reduces one side's
+// advantage; it cannot flip the sign of the score.
 fn apply_endgame_recognizers(board: &Board, counts: &[[u8; 6]; 2], score: i32) -> i32 {
     let mut score = score;
     if let Some((attacker, distance)) = kbnk_corner_distance(board, counts) {
         score = scale_advantage(score, attacker, distance);
-    }
-    if let Some(advantaged) = fortress_blocked_side(board, counts) {
-        score = cap_advantage(score, advantaged, FORTRESS_DRAW_CAP);
     }
     score
 }
@@ -408,220 +391,4 @@ pub(crate) fn kbnk_corner_distance(board: &Board, counts: &[[u8; 6]; 2]) -> Opti
         return Some((att, kbnk_distance(bishop_sq, def_king)));
     }
     None
-}
-
-// ---------------------------------------------------------------------------
-// Fortress / blockage: ram-fence recognizer in pawn endgames
-// (scout idea #2, stretch gene)
-//
-// Published (chessprogramming.org "Blockage Detection", after David,
-// Felner & Netanyahu 2004): a fence of the advancing side's fixed
-// (rammed) pawns plus the defender's pawn attacks divides the board
-// into two disconnected regions; if the advancing king's flood from
-// its base rank cannot reach above the fence, the material advantage
-// cannot win and the score must be capped toward draw. Published
-// cheap precondition: at least three rams. Published sample position
-// (pinned in the tests): 4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - -.
-//
-// This array-board port keeps the published fence construction and
-// flood test, and adds two conservative guards the bitboard original
-// handles with its "drowning" refinement, which is omitted here:
-// the flood may not touch any defender pawn, and the kings must sit
-// on opposite sides of the fence. Conservative = the recognizer
-// fires less often, never on a penetrable fence.
-// ---------------------------------------------------------------------------
-
-// GENE FORTRESS_DRAW_CAP: cap applied to the advantaged side's eval
-// when the ram fence fires. Gene values tried: 0, 100.
-const FORTRESS_DRAW_CAP: i32 = 0;
-
-// Published precondition: at least three rams.
-const RAM_FENCE_MIN_RAMS: usize = 3;
-
-// Returns the advantaged side when the ram-fence blockage fires for
-// it; None otherwise. Gate: pawn endgame (kings and pawns only) with
-// a strict pawn-count advantage.
-pub(crate) fn fortress_blocked_side(board: &Board, counts: &[[u8; 6]; 2]) -> Option<Color> {
-    // No pieces other than kings and pawns
-    for side in counts.iter() {
-        if side[kind_index(Kind::Knight)] > 0
-            || side[kind_index(Kind::Bishop)] > 0
-            || side[kind_index(Kind::Rook)] > 0
-            || side[kind_index(Kind::Queen)] > 0
-        {
-            return None;
-        }
-    }
-    let white_pawns = counts[color_index(Color::White)][kind_index(Kind::Pawn)];
-    let black_pawns = counts[color_index(Color::Black)][kind_index(Kind::Pawn)];
-    if white_pawns == black_pawns || white_pawns == 0 || black_pawns == 0 {
-        return None;
-    }
-    let advantaged = if white_pawns > black_pawns {
-        Color::White
-    } else {
-        Color::Black
-    };
-    if ram_fence_blocked(board, advantaged) {
-        Some(advantaged)
-    } else {
-        None
-    }
-}
-
-// The ram-fence blockage test for the advancing side `adv`. Squares
-// are mirrored (rank flip) when adv is Black, so inside this function
-// the advancing side always moves toward increasing ranks and the
-// defender's pawns attack toward decreasing ranks. Mirroring makes
-// the test exactly color-symmetric.
-pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
-    let mirror = |sq: i32| -> i32 {
-        match adv {
-            Color::White => sq,
-            Color::Black => sq ^ 56,
-        }
-    };
-    // Fixed-capacity stack storage only: the eval hot path must not
-    // allocate (binding project philosophy; regression-checked by
-    // alloc_check::test_eval_allocates_zero). Bitmaps are used instead
-    // of Vecs so that even illegal FEN input cannot overflow a
-    // fixed-length list.
-    let mut adv_pawns = [false; 64];
-    let mut def_pawns = [false; 64];
-    let mut adv_king: Option<i32> = None;
-    let mut def_king: Option<i32> = None;
-    for (square, piece) in board.pieces.iter().enumerate() {
-        let Some(p) = piece else { continue };
-        let sq = mirror(square as i32);
-        match (p.color == adv, p.kind) {
-            (true, Kind::Pawn) => adv_pawns[sq as usize] = true,
-            (false, Kind::Pawn) => def_pawns[sq as usize] = true,
-            (true, Kind::King) => adv_king = Some(sq),
-            (false, Kind::King) => def_king = Some(sq),
-            _ => return false, // gate checked by the caller; be safe
-        }
-    }
-    let (Some(adv_king), Some(def_king)) = (adv_king, def_king) else {
-        return false;
-    };
-    if !adv_pawns.iter().any(|&p| p) || !def_pawns.iter().any(|&p| p) {
-        return false;
-    }
-
-    // Rams: advancing pawns with a defender pawn directly in front
-    let mut fence = [false; 64];
-    let mut rams = 0usize;
-    for sq in 0..64i32 {
-        if adv_pawns[sq as usize] && sq + 8 < 64 && def_pawns[(sq + 8) as usize] {
-            fence[sq as usize] = true;
-            rams += 1;
-        }
-    }
-    if rams < RAM_FENCE_MIN_RAMS {
-        return false;
-    }
-    // Extend the fence through advancing pawns blocked by their own
-    // rams (published: four successive extensions). Each round reads
-    // the previous round's fence, so additions do not cascade within
-    // a round (same as the published construction).
-    for _ in 0..4 {
-        let mut grown = fence;
-        for sq in 0..64i32 {
-            if adv_pawns[sq as usize]
-                && sq + 8 < 64
-                && fence[(sq + 8) as usize]
-                && !grown[sq as usize]
-            {
-                grown[sq as usize] = true;
-            }
-        }
-        fence = grown;
-    }
-    // Add the squares the defender's pawns attack (in the mirrored
-    // view they attack toward decreasing ranks)
-    for sq in 0..64i32 {
-        if !def_pawns[sq as usize] {
-            continue;
-        }
-        for df in [-1, 1] {
-            let target = sq - 8 + df;
-            if (0..64).contains(&target)
-                && (target % 8 - sq % 8).abs() == 1
-                && !fence[target as usize]
-            {
-                fence[target as usize] = true;
-            }
-        }
-    }
-
-    // Flood fill from the advancing side's base rank and everything
-    // below the lowest fence square, over the 8-neighborhood, stopping
-    // at fence squares (array-board BFS; the published bitboard code
-    // does the same fill). Bounded stack: a square is pushed at most
-    // once (flood is set at push time), so the depth never exceeds 64.
-    let mut min_fence = 63i32;
-    let mut max_fence = 0i32;
-    for (sq, &is_fence) in fence.iter().enumerate() {
-        if is_fence {
-            let sq = sq as i32;
-            if sq < min_fence {
-                min_fence = sq;
-            }
-            if sq > max_fence {
-                max_fence = sq;
-            }
-        }
-    }
-    let mut flood = [false; 64];
-    let mut stack = [0i32; 64];
-    let mut sp = 0usize;
-    for sq in 0..64i32 {
-        if (sq / 8 == 0 || sq < min_fence) && !fence[sq as usize] {
-            flood[sq as usize] = true;
-            stack[sp] = sq;
-            sp += 1;
-        }
-    }
-    while sp > 0 {
-        sp -= 1;
-        let sq = stack[sp];
-        let file = sq % 8;
-        let rank = sq / 8;
-        for dr in -1..=1 {
-            for df in -1..=1 {
-                if dr == 0 && df == 0 {
-                    continue;
-                }
-                let f = file + df;
-                let r = rank + dr;
-                if !(0..8).contains(&f) || !(0..8).contains(&r) {
-                    continue;
-                }
-                let target = r * 8 + f;
-                if flood[target as usize] || fence[target as usize] {
-                    continue;
-                }
-                flood[target as usize] = true;
-                stack[sp] = target;
-                sp += 1;
-            }
-        }
-    }
-
-    // Breakthrough: the flood reached a square above the highest
-    // fence square -> the fence is penetrable, no blockage
-    if (0..64i32).any(|sq| flood[sq as usize] && sq > max_fence) {
-        return false;
-    }
-    // Conservative guard replacing the published "drowning"
-    // refinement: the flood may not reach any defender pawn
-    if (0..64i32).any(|sq| def_pawns[sq as usize] && flood[sq as usize]) {
-        return false;
-    }
-    // The kings must sit on opposite sides of the fence: the
-    // advancing king inside the flood, the defending king outside
-    if !flood[adv_king as usize] || flood[def_king as usize] {
-        return false;
-    }
-    true
 }

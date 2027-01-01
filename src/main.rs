@@ -1495,7 +1495,7 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 2435, "cap boundary eval");
     }
 
-    // ---- E6-c endgame recognizers, lean package (KBNK / fortress) ----
+    // ---- E6-c endgame recognizer, KBNK-only minimal draft (unverified) ----
 
     // Exhaustive pin of the published KBNK corner-distance table
     // (chessprogramming.org "KBNK Endgame", Gerd Isenberg): Manhattan
@@ -1600,107 +1600,15 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 752, "KBNK + pawn is not scaled");
     }
 
-    // Fortress/blockage: the published ram-fence sample
-    // (chessprogramming.org "Blockage Detection",
-    // `4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - -`) is a draw although
-    // White is two pawns up. Hand-computed base (phase 0, endgame
-    // king table exactly): K d2 reads index 51: 0; k e8 reads
-    // index 60: 0; white pawns e6/d5/f5/b4/h4/f3 read indices
-    // 20/27/29/33/39/45: 130+125+110+100+100+90 = 655; black pawns
-    // d6/f6/b5/h5 read indices 43/45/33/39: 100+90+100+100 = 390.
-    // Total 655 - 390 = 265, capped to 0 by the recognizer.
-    #[test]
-    fn test_eval_fortress_published_sample_capped() {
-        let fen = "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1";
-        let board = Board::from_fen(fen).unwrap();
-        assert!(ram_fence_blocked(&board, Color::White), "published sample must block");
-        assert_eq!(
-            fortress_blocked_side(&board, &census(&board)),
-            Some(Color::White),
-            "White is two pawns up and blocked"
-        );
-        assert_eq!(BasicEval.evaluate(&board), 0, "blocked advantage capped from 265");
-
-        // Color mirror: Black is the advantaged, blocked side
-        let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
-        assert!(ram_fence_blocked(&mirrored, Color::Black), "mirror must block for Black");
-        assert_eq!(
-            fortress_blocked_side(&mirrored, &census(&mirrored)),
-            Some(Color::Black)
-        );
-        assert_eq!(BasicEval.evaluate(&mirrored), 0, "mirrored sample capped");
-    }
-
-    // WIN-FLIP COUNTEREXAMPLE: the same idea with a gap in the fence
-    // (e-file open) must NOT be capped — the flood breaks through.
-    // Hand-computed base of `7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1`
-    // (WK a1, BK h8, white pawns a4-d4, black pawns a5-c5), phase 0:
-    // kings read 0; white pawns a4/b4/c4/d4 read indices 32/33/34/35:
-    // 100+100+100+120 = 420; black pawns a5/b5/c5 read 32/33/34:
-    // 100+100+100 = 300. Total 420 - 300 = 120.
-    #[test]
-    fn test_eval_fortress_gap_not_capped() {
-        let board = Board::from_fen("7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1").unwrap();
-        assert!(!ram_fence_blocked(&board, Color::White), "open e-file: flood breaks through");
-        assert_eq!(fortress_blocked_side(&board, &census(&board)), None);
-        assert_eq!(BasicEval.evaluate(&board), 120, "penetrable fence: eval stays full");
-    }
-
-    // Mutation-check target for the published "at least three rams"
-    // precondition: this position has a complete fence built from a
-    // single ram plus defender pawn attacks, so removing the >= 3 rams
-    // check makes the recognizer fire here and this test fail.
-    // Black is a pawn up (8 vs 7) and is the advancing side.
-    #[test]
-    fn test_eval_fortress_requires_three_rams() {
-        let board = Board::from_fen("7k/pppppp2/8/p6p/PPPPPPP1/8/8/K7 w - - 0 1").unwrap();
-        assert!(
-            !ram_fence_blocked(&board, Color::Black),
-            "only one ram: the published >= 3 precondition must block the claim"
-        );
-        assert_eq!(fortress_blocked_side(&board, &census(&board)), None);
-    }
-
-    // Gate: the recognizer only fires in pure pawn endgames.
-    #[test]
-    fn test_eval_fortress_pawn_endgame_gate() {
-        let board =
-            Board::from_fen("4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/R7 w - - 0 1").unwrap();
-        assert_eq!(
-            fortress_blocked_side(&board, &census(&board)),
-            None,
-            "a rook on the board disables the recognizer"
-        );
-        // Equal pawn counts: no advantage to scale
-        let board = Board::from_fen("7k/8/8/pppppppp/PPPPPPPP/8/8/K7 w - - 0 1").unwrap();
-        assert_eq!(fortress_blocked_side(&board, &census(&board)), None, "equal pawns");
-    }
-
-    // Direct pins of the two advantage-helper contracts — the
+    // Direct pin of the advantage-helper contract — the
     // structural win-flip guards. Each helper must (a) leave scores
     // that favor the OTHER side untouched, (b) never flip the sign of
     // the score, and (c) be exactly odd-symmetric under color mirror
-    // (cap_advantage(s, White, c) == -cap_advantage(-s, Black, c),
-    // same for scale), which is what keeps the eval
+    // (scale_advantage(s, White, d) == -scale_advantage(-s, Black, d)),
+    // which is what keeps the eval
     // mirror-symmetric.
     #[test]
     fn test_eval_recognizer_helper_contracts() {
-        // cap_advantage: reduces one side's advantage to the cap,
-        // never increases |score|, never touches the other side.
-        assert_eq!(cap_advantage(265, Color::White, 0), 0);
-        assert_eq!(cap_advantage(-265, Color::Black, 0), 0);
-        assert_eq!(cap_advantage(-265, Color::White, 0), -265, "favors Black: untouched");
-        assert_eq!(cap_advantage(265, Color::Black, 0), 265, "favors White: untouched");
-        assert_eq!(cap_advantage(100, Color::White, 100), 100, "already at cap: unchanged");
-        assert_eq!(cap_advantage(-50, Color::Black, 100), -50, "within cap: unchanged");
-        for s in [-300, -1, 0, 1, 300] {
-            assert_eq!(
-                cap_advantage(s, Color::White, 120),
-                -cap_advantage(-s, Color::Black, 120),
-                "cap_advantage must be odd-symmetric"
-            );
-        }
-
         // scale_advantage: shrinks the favored side's advantage by the
         // corner-distance factor, never to zero (d <= 7 < base), never
         // touching the other side's favor.
@@ -1727,8 +1635,6 @@ mod tests {
         let fens = [
             "7k/8/8/3N4/3K4/1B6/8/8 w - - 0 1",            // KBNK wrong corner
             "k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1",            // KBNK correct corner
-            "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1", // fortress sample
-            "7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1",          // fortress gap
         ];
         for fen in fens {
             let board = Board::from_fen(fen).unwrap();
@@ -3054,9 +2960,6 @@ mod alloc_check {
     // Every recognizer firing plus ordinary positions, both sides to
     // move: the eval must not allocate on any of them.
     const EVAL_FENS: &[&str] = &[
-        "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1", // fortress sample (fires)
-        "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 b - - 0 1",
-        "7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1",             // fortress gap (no fire)
         "8/8/8/3N4/3K4/1B6/8/k7 w - - 0 1",               // KBNK wrong corner (fires)
         "k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1",               // KBNK correct corner
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
