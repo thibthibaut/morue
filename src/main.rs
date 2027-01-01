@@ -1341,13 +1341,14 @@ mod tests {
 
     #[test]
     fn test_eval_blocked_passer() {
-        // Blocked/blockaded passed-pawn penalty (E7b-T1): flat −20 cp
-        // per passer whose stop square is occupied by any piece or
-        // attacked by an enemy piece. Passer = no enemy pawn ahead on
-        // same/adjacent files and no own pawn ahead on the same file.
-        // All values cross-checked against the release binary's
-        // --eval mode; the pre-term reference binary's scores are
-        // noted so each delta is visible.
+        // Blocked passed-pawn penalty (E7b-T1, gene b "occupied-only":
+        // the pre-declared retry of gene a, which also penalized
+        // enemy-controlled empty stop squares): flat −20 cp per passer
+        // whose stop square is occupied by any piece, own or enemy.
+        // Passer = no enemy pawn ahead on same/adjacent files and no
+        // own pawn ahead on the same file. Values are hand-computed
+        // from the piece-square tables (pre-term reference scores
+        // noted so each delta is visible) and verified by this run.
         //
         // Passer e5 with the stop square e6 occupied by an enemy rook:
         // ref −375 (Pe5 125, re6 −500, kings cancel) → −395.
@@ -1355,9 +1356,21 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), -395, "stop square occupied by enemy piece");
 
         // Passer e5 with an EMPTY stop square e6 attacked by a black
-        // knight g7: ref −175 (Pe5 125, Ng7 −300) → −195.
+        // knight g7: under gene b (occupied-only) an empty stop
+        // square is never blockaded, so ref −175 (Pe5 125, Ng7 −300)
+        // stands (gene a scored this −195).
         let board = Board::from_fen("4k3/6n1/8/4P3/8/8/8/4K3 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -195, "stop square enemy-controlled");
+        assert_eq!(BasicEval.evaluate(&board), -175, "empty stop square enemy-attacked: not blockaded (occupied-only)");
+
+        // Reviewer-confirmed gene-a over-penalty, removed by
+        // construction under gene b: passer e7 with the EMPTY
+        // promotion square e8 attacked by the black rook a8 but
+        // DEFENDED by the white king d7 — a protected e8=Q+. Gene a
+        // scored ref −350 − 20 = −370; occupied-only leaves the ref
+        // untouched (Pe7 150 = 100+50, Ra8 500 = 500+0, kings
+        // cancel on the same taper index 11 at phase 500).
+        let board = Board::from_fen("r7/3KP3/8/8/8/8/3k4/8 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -350, "own-defended empty promotion square: no penalty (occupied-only)");
 
         // Control: a FREE passer (stop square empty and unattacked,
         // black king far away) earns no penalty: ref 125 unchanged.
@@ -1410,6 +1423,9 @@ mod tests {
             "4k3/8/8/8/8/4P3/4P3/4K3 w - - 0 1",
             // Both sides with blockaded passers
             "4k3/4r3/4P3/8/8/4p3/4R3/4K3 w - - 0 1",
+            // Own-defended empty promotion square (gene b probe):
+            // e8 empty, Ra8 attacks it, Kd7 defends it
+            "r7/3KP3/8/8/8/8/3k4/8 w - - 0 1",
         ];
         for fen in fens {
             let board = Board::from_fen(fen).unwrap();
