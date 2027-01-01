@@ -1,0 +1,16 @@
+[Event "morue vs SF1800 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "Stockfish-1800"]
+[Black "morue"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "4r1k1/2pq1pbp/1n1p2p1/1p2P3/3P1B2/1B3P1P/1PQ2P2/4R1K1 b - - 0 1"]
+[Suite "book"]
+[MorueMovetimeMs "150"]
+[SFElo "1800"]
+[Termination "ply cap adjudicated draw"]
+
+1... Nc4 2. Bg3 dxe5 3. dxe5 Nxe5 4. Kg2 Qf5 5. f4 Qxc2 6. Bxc2 f6 7. fxe5 fxe5 8. Bd3 c6 9. Be4 Rc8 10. Ra1 c5 11. Bh4 b4 12. Ra6 c4 13. Ra4 c3 14. Bg5 c2 15. Ra8 Rxa8 16. Bd5+ Kh8 17. Bxa8 h6 18. Be3 Bf6 19. Bc1 Bg5 20. Be4 Bxc1 21. b3 Bb2 22. Bxc2 g5 23. Bf5 Bd4 24. f4 gxf4 25. h4 Kg8 26. Kf3 Bb2 27. h5 Bc3 28. Bg4 Kf7 29. Bf5 Kf6 30. Bc2 Kg5 31. Bg6 Bd4 32. Bf7 Bc5 33. Be8 Kf6 34. Bd7 Bd6 35. Bb5 Kg5 36. Be8 Be7 37. Bf7 Bc5 38. Bg6 Be3 39. Be8 Bc5 40. Bf7 Kf6 41. Bc4 Ke7 42. Ke4 Bd4 43. Bf1 Kf6 44. Bb5 Kg7 45. Ba6 Kf6 46. Be2 Kg7 47. Kf3 Kf7 48. Bb5 Ke7 49. Bc4 Kd7 50. Bf1 Kc7 51. Ke4 Kb7 52. Bb5 Ka7 53. Bc4 Kb8 54. Bd5 Kc7 55. Kf5 Kd7 56. Bb7 Kd8 57. Bc6 Kc8 58. Bh1 Bb2 59. Ke4 Kc7 60. Kf5 Kb6 61. Bg2 Kc5 62. Ke4 Bc3 63. Kd3 Kb6 64. Be4 Ka7 65. Bg6 Kb8 66. Bf7 Kb7 67. Bg8 Kc6 68. Bc4 Bd4 69. Be6 f3 70. Bc4 f2 71. Kd2 e4 72. Ke2 Kc7 73. Bb5 e3 74. Kf1 Kb7 75. Kg2 Bc5 76. Bc4 Bb6 77. Bd5+ Kb8 78. Bf3 Bc5 79. Bd1 Bd6 80. Kf1 Be7 81. Bg4 1/2-1/2
+

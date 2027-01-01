@@ -1,0 +1,15 @@
+[Event "morue vs SF1800 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "Stockfish-1800"]
+[Black "morue"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "8/8/8/p7/P1P5/2k2K2/8/8 b - - 0 1"]
+[Suite "endgame"]
+[MorueMovetimeMs "150"]
+[SFElo "1800"]
+
+1... Kxc4 2. Ke4 Kb4 3. Kd4 Kxa4 4. Kc3 Ka3 5. Kc2 Ka2 6. Kc1 a4 7. Kc2 a3 8. Kc1 Kb3 9. Kb1 Kb4 10. Kc1 Kb5 11. Kc2 Kc4 12. Kc1 a2 13. Kb2 a1=Q+ 14. Kxa1 1/2-1/2
+

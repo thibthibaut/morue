@@ -1,0 +1,16 @@
+fen,side_to_move,in_check,depth_requested,morue_move,morue_score_cp,morue_nodes,morue_achieved_depth,morue_wall_s,morue_capped,morue_deterministic,sf_move,sf_score_cp,sf_nodes,sf_achieved_depth,sf_wall_s,sf_capped,sf_deterministic,move_agree,score_diff_cp,morue_static_cp,sf_static_cp,static_diff_cp
+rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7,white,False,4,c2c4,-20,23889,4,0.09,False,True,e5h5,-107,2305,4,0.02,False,True,False,87,0,-64,64
+rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7,white,False,6,f1d3,-35,458184,6,6.31,False,True,f1e2,-82,2866,6,0.01,False,True,False,47,0,-64,64
+rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7,white,False,8,f1d3,-35,3056338,8,34.3,False,True,f1e2,-62,3603,8,0.02,False,True,False,27,0,-64,64
+6k1/2B5/3P1n2/6bp/1r2pp2/7P/P1RN2PK/8 w - - 5 24,white,False,4,c2c5,111,5790,4,0.01,False,True,c2c4,126,285,4,0.01,False,True,False,-15,101,85,16
+6k1/2B5/3P1n2/6bp/1r2pp2/7P/P1RN2PK/8 w - - 5 24,white,False,6,c2c5,114,79369,6,0.33,False,True,c2c4,39,2704,6,0.03,False,True,False,75,101,85,16
+6k1/2B5/3P1n2/6bp/1r2pp2/7P/P1RN2PK/8 w - - 5 24,white,False,8,c7a5,113,2044303,8,11.6,False,True,c2c4,49,3493,8,0.02,False,True,False,64,101,85,16
+2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5,white,False,4,d6d7,125,29046,4,0.09,False,True,f1b1,427,697,4,0.01,False,True,False,-302,-285,286,-571
+2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5,white,False,6,d6d7,130,123159,6,0.92,False,True,a1b1,432,927,6,0.02,False,True,False,-302,-285,286,-571
+2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5,white,False,8,d6d7,165,825892,8,5.51,False,True,a1b1,601,1122,8,0.06,False,True,False,-436,-285,286,-571
+3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1,white,False,4,h4h5,25,80325,4,0.33,False,True,h4h5,225,264,4,0.01,False,True,True,-200,75,49,26
+3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1,white,False,6,f4c1,-5,723711,6,7.39,False,True,h4h5,-1,1403,6,0.02,False,True,False,-4,75,49,26
+3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1,white,False,8,,,,,14.85,False,True,h4h5,22,1735,8,0.01,False,True,False,,75,49,26
+r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3,black,False,4,d5f4,31,4108,4,0.02,False,True,a8d8,86,787,4,0.01,False,True,False,-55,160,36,124
+r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3,black,False,6,d5f4,40,27602,6,0.03,False,True,g8f7,125,2400,6,0.01,False,True,False,-85,160,36,124
+r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3,black,False,8,d5f4,40,204038,8,0.22,False,True,g8f7,115,3743,8,0.01,False,True,False,-75,160,36,124

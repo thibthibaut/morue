@@ -1,0 +1,15 @@
+[Event "morue vs SF2500 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "morue"]
+[Black "Stockfish-2500"]
+[Result "0-1"]
+[SetUp "1"]
+[FEN "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1"]
+[Suite "book"]
+[MorueMovetimeMs "150"]
+[SFElo "2500"]
+
+1. Nb3 Bd6 2. e4 Ne7 3. exd5 Nxd5 4. Nxd5 exd5 5. Qe2+ Be7 6. Qe5 O-O 7. c4 dxc4 8. Bxc4 Bb4+ 9. Bd2 Re8 10. Qxe8+ Qxe8+ 11. Kf1 Be6 12. Bxe6 fxe6 13. Bxb4 Qg6 14. Bc3 Qd3+ 15. Kg1 Nc6 16. Re1 Rd8 17. Nc5 Qc4 18. Nxb7 Rd5 19. Rxe6 Rd1+ 20. Re1 Qe2 21. h3 Rxe1+ 22. Bxe1 Qxe1+ 23. Kh2 Qb4 24. Rb1 a6 25. Kg1 g6 26. Rd1 Qxb7 27. Rd6 Ne7 28. Rd8+ Kf7 29. Rd2 Qb4 30. Rd1 Qxb2 31. Re1 Qa2 32. Rd1 Qb3 33. Rd4 Qb1+ 34. Kh2 Qb2 35. Rf4+ Ke8 36. h4 Qb8 37. g3 Qd6 38. Kg1 Qe6 39. Kg2 Qc6+ 40. Kg1 Qd5 41. g4 h6 42. Rb4 a5 43. Rb8+ Kf7 44. g5 Qe5 45. Rb5 Qf4 46. Rxa5 Qxh4 47. gxh6 Qxh6 48. Rc5 Qh4 49. Ra5 Qg4+ 50. Kf1 Qe4 51. Ra7 Qb4 52. f3 Qb3 53. Kg2 Qd1 54. Ra8 Qc2+ 55. Kg3 Nf5+ 56. Kg4 Qf2 57. Ra7+ Qxa7 58. a5 Qd4+ 59. f4 Qf2 60. Kg5 Qg1# 0-1
+
