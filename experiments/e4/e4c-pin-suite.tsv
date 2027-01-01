@@ -1,0 +1,29 @@
+id	group	fen	move	rust_see	true_see	source	note
+A01	A	1Q3bnr/6pp/4ppk1/3p4/5P1P/2P2N2/r2P1KPR/R1q2B2 b - - 1 15	c1c3	-800	+100	mismatches-101.tsv#406	dangerous-direction mis-sign (SEE<0, true>0); pins=True per oracle
+A02	A	1rbqkb1r/pppp1n1p/4p1Q1/1B6/7P/2P1P3/R1N1KPP1/2B3NR w k - 0 13	g6e6	-800	+100	mismatches-777.tsv#427	dangerous-direction; pins=True
+A03	A	3k1bQ1/2p5/4P2p/8/1N3P2/1P5R/P2n4/R1B1K3 w Q - 0 29	h3h6	-400	+100	mismatches-404.tsv#442 (dup mismatches.tsv#442)	dangerous-direction; pins=True
+A04	A	4kb1R/5p2/3p2p1/4p3/4N3/6K1/r3NP2/b7 w - - 0 20	e4d6	-220	+100	mismatches-555.tsv#1347	dangerous-direction; pins=True
+A05	A	4kb1R/8/1P1p4/8/r1N5/5K2/2P5/5B2 w - - 0 27	c4d6	-220	+100	mismatches-303.tsv#344	dangerous-direction; pins=True
+A06	A	4kb1r/2pbp2p/8/7p/1P1P4/2N4N/4P2P/3K1B1q b k - 1 21	d7h3	-10	+320	mismatches-2024.tsv#660	dangerous-direction; pins=True
+A07	A	4kbR1/5p2/3p2p1/r3p3/4N3/6K1/P3NP2/b7 w - - 0 19	e4d6	-220	+100	mismatches-555.tsv#1344	dangerous-direction; pins=True
+A08	A	4kbR1/8/1p1p4/Pr6/P1N5/8/2P2K2/1R3B2 w - - 1 24	c4d6	-220	+100	mismatches-303.tsv#338	dangerous-direction; pins=True
+A09	A	5bn1/3k3p/3p1B2/5p2/4rP2/3P3P/2P1b3/3QKB1R b K - 2 21	e2d3	-230	+100	mismatches-42.tsv#142	dangerous-direction; pins=True
+A10	A	7k/8/5n2/3p4/8/8/1B6/3QK3 w - - 0 1	d1d5	-800	+100	mismatches-101.tsv#14 (dup mismatches.tsv#14)	Qxd5, Nf6 pinned to h8 by Bb2; review hand-verified case; also a unit test in src/main.rs
+A11	A	r1b1k2r/p2p1N1p/npp2p2/6pQ/P3pP2/B3P1PP/2PP4/1N2KB1R w Kkq g6 0 13	f7g5	-120	+100	mismatches-303.tsv#769	dangerous-direction; pins=True
+A12	A	r1b1k3/1p3pn1/3bq3/p3R3/4P3/3R4/5P2/1NQ1KBN1 w q - 1 21	d3d6	-170	+330	mismatches-12345.tsv#780	dangerous-direction; pins=True
+A13	A	r1b1kb1r/1p1pppp1/5n2/q1p4p/3n4/1P5N/P1PQPPPP/RN2KB1R b KQkq - 1 9	d4c2	-220	+100	mismatches-777.tsv#127	dangerous-direction; pins=True
+A14	A	r1b1qk1r/1pp3pp/8/RP3P2/4P3/8/6Qn/1N2K1NR b K - 2 19	c8f5	-230	+100	mismatches-999983.tsv#797	dangerous-direction; pins=True
+A15	A	r2qkbn1/p4ppr/2n4p/1BQ1p3/4P1P1/7b/PPP2P1P/RNB1K2R w KQq - 1 10	c5e5	-800	+100	mismatches-555.tsv#599	review hand-verified case: Nc6 pinned to e8 by Bb5
+A16	A	r4k2/p2Bn1p1/1pn5/2B2p2/5p2/8/P1PK1P2/R7 w - - 1 20	d7c6	-10	+320	mismatches-777.tsv#952	dangerous-direction; pins=True (same FEN as A17)
+A17	A	r4k2/p2Bn1p1/1pn5/2B2p2/5p2/8/P1PK1P2/R7 w - - 1 20	d7f5	-230	+100	mismatches-777.tsv#953	dangerous-direction; pins=True (same FEN as A16)
+A18	A	r5nr/p1p1b3/1p2k2P/8/8/2P4P/P4P2/1qB1K1NR b K - 0 18	h8h6	-70	+100	mismatches-999983.tsv#635	dangerous-direction; pins=True
+B01	B	1nb1kbnr/1ppp1ppp/4p3/8/8/2N4P/R2PPP2/3QKBR1 b k - 0 11	ref=b8c6 v2=g8e7	-	-	divergence-d7-s7.tsv#19	search-level bestmove flip @d7, 0cp (tie-break flip)
+B02	B	rn2k1nr/5p2/7B/2p5/2P3B1/8/1P3P1P/1N2K3 b kq - 0 16	ref=g8h6 v2=h8h6	-	-	divergence-d7-s8.tsv#10	search-level bestmove flip @d7, +10cp
+C01	C	r1b1kb2/1p1B4/p1pp4/8/P7/1PPPP3/2K5/RN6 b - - 0 21	c8d7	-	-	divergence-d7-s7.tsv#22	score drift -2cp @d7, bestmove agreed
+C02	C	r3q1nr/1pp1bk2/2np4/6p1/p7/N7/PPPPNPKP/1RBQ3R b - - 3 13	e8d7	-	-	divergence-d7-s7.tsv#32	score drift -10cp @d7, bestmove agreed
+C03	C	1n2n3/1p2p3/8/1p1k4/7P/5r1N/4P3/4KBR1 b - - 1 23	f3f8	-	-	divergence-d7-s8.tsv#1	score drift +2cp @d7, bestmove agreed
+C04	C	1nbr2k1/r1pp4/8/1BP1N1Bp/1P6/6P1/5n2/1N2K1R1 w - - 2 19	g5d8	-	-	divergence-d7-s8.tsv#9	score drift -5cp @d7, bestmove agreed
+C05	C	1n2k1n1/6p1/7r/3QPp2/1b5P/N2P3P/R3PK2/5B1R b - - 0 21	g8e7	-	-	divergence-d7-s8.tsv#13	score drift +5cp @d7, bestmove agreed
+C06	C	rnb1kb1r/1pp3pp/p7/3n4/5p1P/1P6/3PPPP1/RN1QKBNR w KQkq - 0 10	e2e4	-	-	divergence-d7-s8.tsv#30	score drift +5cp @d7, bestmove agreed
+D01	D	1nbqkbnr/4ppp1/r7/3p3p/1p2P3/3P4/P1QK1PPP/RNB2BNR b k e3 0 8	d5e4	0	+100	mismatches.tsv#1360 / E4-REVIEW.md	discovered pin (d3 pawn pinned to d2 king by d8 queen only after d5 vacates); NOTE rust=0 so NOT pruned under V2's SEE<0 threshold - ordering-relevant only
+D02	D	rr2k3/1P6/1n6/8/8/8/8/R3K3 w - - 0 1	a1a8	0	0	E4-REVIEW.md MINOR-2	control: mid-sequence pawn-promotion branch is load-bearing (SEE 0 with modeling, +220 without); not pin-related
