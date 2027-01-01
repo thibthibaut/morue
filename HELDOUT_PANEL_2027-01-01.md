@@ -22,8 +22,9 @@ No other branch, gene, or variant is admitted to this panel. In particular E7b, 
 ## Measurement
 
 - Data: pookie `~/data/sample_heldout.tsv` (11,694 positions), accessed only by the master agent's panel script.
-- Command per fixed binary: `~/venv/bin/python ~/hl_measure.py mae --split heldout --worst 0 --engine <binary>`.
-- Record aggregate full MAE, all label-magnitude and piece-count buckets, Spearman rho, and sign agreement, with at least four decimal places where available.
+- Command per fixed binary: `~/venv/bin/python ~/static_mae_precise.py --engine <binary> --tsv ~/data/sample_heldout.tsv --jobs 4`.
+- The precise scorer is the canonical `static_mae.py` computation with only output precision changed (six decimals); the master must cross-check main-reference against `hl_measure.py mae --split heldout --worst 0` before admitting candidate results.
+- Record aggregate full MAE, all label-magnitude and piece-count buckets, Spearman rho, and sign agreement to six decimal places.
 - Archive raw aggregate logs as `~/hl-logs/heldout_panel_<label>.log`; do not emit per-position labels or worst-position lists.
 - Build each exact hash in a separate `~/ws/heldout-panel-<label>` worktree. Record binary hash and source commit alongside the result.
 
