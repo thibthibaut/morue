@@ -1313,26 +1313,27 @@ mod tests {
     fn test_eval_bishop_pair() {
         // Two white bishops on a1/h1 read -20 each and the kings
         // cancel (both read king table index 60 = 0 at any phase):
-        // 2*330 - 40 + 40 pair bonus = 660
+        // 2*330 - 40 + 29 pair bonus = 649 (bonus re-tuned 40->29 on
+        // branch e6-b; this branch e6-b2 carries only that change)
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 660, "bishop pair bonus for White");
+        assert_eq!(BasicEval.evaluate(&board), 649, "bishop pair bonus for White");
 
         // The black mirror scores the negation
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/4K3 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -660, "bishop pair bonus for Black");
+        assert_eq!(BasicEval.evaluate(&board), -649, "bishop pair bonus for Black");
 
         // A lone bishop earns no bonus: 330 - 20 = 310
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 310, "no bonus for a lone bishop");
 
         // Three bishops still get the flat bonus only once:
-        // 3*330 - 40 + 40 = 990 (a1: -20, b1: -10, g1: -10)
+        // 3*330 - 40 + 29 = 979 (a1: -20, b1: -10, g1: -10)
         let board = Board::from_fen("4k3/8/8/8/8/8/8/BB2K1B1 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 990, "flat bonus with three bishops");
+        assert_eq!(BasicEval.evaluate(&board), 979, "flat bonus with three bishops");
 
-        // White pair vs black lone bishop: 660 - 310 = 350
+        // White pair vs black lone bishop: 649 - 310 = 339
         let board = Board::from_fen("b3k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 350, "pair vs lone bishop");
+        assert_eq!(BasicEval.evaluate(&board), 339, "pair vs lone bishop");
 
         // Both sides hold a pair: the symmetric bonuses cancel exactly
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();

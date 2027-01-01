@@ -12,6 +12,60 @@ pub trait Evaluate {
     fn evaluate(&self, board: &Board) -> i32;
 }
 
+// ---------------------------------------------------------------------------
+// Tunable eval genes (E6-b; this branch e6-b2 is the PAIR=29-only fallback).
+//
+// Every weight the Texel-style tuner fits lives in this block as one
+// `const NAME: i32 = <literal>;` line. The tuner (tools/tune_weights.py,
+// branch e6-b) patches these literals BY CONSTANT NAME between the
+// markers below — never by value — and verifies exactly one match per
+// gene, so keep the markers and exactly one line per gene intact. Units:
+// material values and the bishop-pair bonus are centipawns; KING_TAPER_CAP
+// is a non-pawn material phase in centipawns; PST_SCALE is a percent
+// (100 = the tables exactly as written). PAWN_VALUE and KING_VALUE are
+// deliberately NOT genes: the pawn anchors the centipawn scale at 100
+// and the king value only has to dominate (it cancels in every legal
+// position).
+// === TUNABLE GENES (patched by tools/tune_weights.py, branch e6-b) ===
+const KNIGHT_VALUE: i32 = 320;
+const BISHOP_VALUE: i32 = 330;
+const ROOK_VALUE: i32 = 500;
+const QUEEN_VALUE: i32 = 900;
+// Flat bonus for holding two or more bishops, in centipawns. The check
+// is count-based: any two bishops earn it, including a same-colored
+// pair created by promotion. Awarded once per side (further bishops
+// add nothing) and symmetric for both colors, so it cancels when both
+// sides hold a pair. Originally 40 cp (experiment E2-a); re-tuned to
+// 29 cp by the E6-b joint weight tuner (tuner and log on branch e6-b).
+// This branch (e6-b2) carries ONLY this weight change.
+const BISHOP_PAIR_BONUS: i32 = 29;
+// Non-pawn material (both colors) at which the king table is fully
+// middlegame again: a queen plus three rooks (2_400 cp), about 37% of
+// the starting position's 6_400 cp of non-pawn material. Below it the
+// endgame table fades in linearly, and at phase 0 (bare kings and
+// pawns only) it applies exactly. King activity only pays once
+// material is genuinely scarce, so the middlegame table stays
+// dominant through the middlegame.
+const KING_TAPER_CAP: i32 = 2_400;
+// Global piece-square-table scale in percent: every PST entry
+// (including both king tables, after tapering) is multiplied by
+// PST_SCALE / 100. 100 leaves the tables exactly as written. The
+// truncating division is odd-symmetric, so the scale preserves the
+// eval's mirror symmetry exactly, and it reads no turn state, so
+// turn-independence is preserved too. Added as a gene in E6-b: no
+// global scale existed before. Kept at 100 on this branch (e6-b2, the
+// PAIR=29-only fallback per review amendment A6); the 100->50 tuning
+// lives on branch e6-b and requires the A6 winrate gate + fixed-depth
+// A/B before any merge.
+const PST_SCALE: i32 = 100;
+// === END TUNABLE GENES ===
+
+// Fixed material values that are not tuning genes (see the gene block
+// above): the pawn anchors the centipawn scale and the king value only
+// has to dominate the rest.
+const PAWN_VALUE: i32 = 100;
+const KING_VALUE: i32 = 20_000;
+
 // The basic evaluation: classic material values plus piece-square
 // tables, plus a flat bonus for holding the bishop pair
 pub struct BasicEval;
@@ -42,14 +96,6 @@ impl Evaluate for BasicEval {
     }
 }
 
-// Flat bonus for holding two or more bishops, in centipawns. The check
-// is count-based: any two bishops earn it, including a same-colored
-// pair created by promotion. Awarded once per side (further bishops
-// add nothing) and symmetric for both colors, so it cancels when both
-// sides hold a pair. Valued at 40 cp; tuning sims and measurement
-// gates are logged in EXPERIMENTS.md (experiment E2-a).
-const BISHOP_PAIR_BONUS: i32 = 40;
-
 // The White-perspective bishop-pair bonus of a position, given each
 // side's bishop count.
 fn bishop_pair_bonus(white_bishops: i32, black_bishops: i32) -> i32 {
@@ -63,18 +109,19 @@ fn bishop_pair_bonus(white_bishops: i32, black_bishops: i32) -> i32 {
     bonus
 }
 
-// Classic material values in centipawns. In a legal game both sides
-// have their king, so the king value cancels out; it just has to
-// dominate the rest. from_fen does not enforce this: a kingless
+// Classic material values in centipawns, routed through the named
+// constants so the E6-b tuner can patch them by name. In a legal game
+// both sides have their king, so the king value cancels out; it just
+// has to dominate the rest. from_fen does not enforce this: a kingless
 // position simply scores without a king.
 fn material_value(kind: Kind) -> i32 {
     match kind {
-        Kind::Pawn => 100,
-        Kind::Knight => 320,
-        Kind::Bishop => 330,
-        Kind::Rook => 500,
-        Kind::Queen => 900,
-        Kind::King => 20_000,
+        Kind::Pawn => PAWN_VALUE,
+        Kind::Knight => KNIGHT_VALUE,
+        Kind::Bishop => BISHOP_VALUE,
+        Kind::Rook => ROOK_VALUE,
+        Kind::Queen => QUEEN_VALUE,
+        Kind::King => KING_VALUE,
     }
 }
 
@@ -99,32 +146,28 @@ fn game_phase(board: &Board) -> i32 {
 // s ^ 56; a black piece reads it at s directly, because its mirror image
 // is the white square the table describes. The king table is tapered by
 // the game phase (see tapered_king_value); every other table is phase
-// independent.
-// square must be a valid board square (0..64); the only caller iterates
-// the board's squares.
+// independent. The raw table entry is then scaled by the global PST_SCALE
+// gene (see the gene block). square must be a valid board square (0..64);
+// the only caller iterates the board's squares.
 fn piece_square_value(kind: Kind, square: i32, color: Color, phase: i32) -> i32 {
     let index = match color {
         Color::White => square ^ 56,
         Color::Black => square,
     } as usize;
-    match kind {
+    let raw = match kind {
         Kind::Pawn => PAWN_TABLE[index],
         Kind::Knight => KNIGHT_TABLE[index],
         Kind::Bishop => BISHOP_TABLE[index],
         Kind::Rook => ROOK_TABLE[index],
         Kind::Queen => QUEEN_TABLE[index],
         Kind::King => tapered_king_value(index, phase),
-    }
+    };
+    // Global PST scale (percent). The truncating division is
+    // odd-symmetric — trunc(-x) = -trunc(x) — so scaling preserves the
+    // eval's mirror symmetry exactly; it reads no turn state, so
+    // turn-independence holds too.
+    (raw * PST_SCALE) / 100
 }
-
-// Non-pawn material (both colors) at which the king table is fully
-// middlegame again: a queen plus three rooks (2_400 cp), about 37% of
-// the starting position's 6_400 cp of non-pawn material. Below it the
-// endgame table fades in linearly, and at phase 0 (bare kings and
-// pawns only) it applies exactly. King activity only pays once
-// material is genuinely scarce, so the middlegame table stays
-// dominant through the middlegame.
-const KING_TAPER_CAP: i32 = 2_400;
 
 // The tapered king bonus: interpolate between the middlegame table
 // (king safety: stay back) and the endgame table (king activity:
