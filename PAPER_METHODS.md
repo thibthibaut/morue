@@ -1,8 +1,12 @@
 # PAPER METHODS — morue Heuristic Learning (HL) study
 
-Status: **methods documentation draft** (2027-01-01, branch `paper-methods` from
-main `233dff9` = PR #34 merge; revised per master HOLD decision + panel-stats
-audit). Every claim below cites a merged public doc **except where explicitly
+Status: **methods documentation — merged via PR #36** (merge
+`c19ce26739556f589522caadf3f4e233ad8d7704`, 2027-01-01T12:46:41Z); status
+sections refreshed 2027-01-01 on main `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b`
+(PR #38 merge; PR #35 merged `f77bb26424ea10a25b3f051d5a88624cf7241f22` just
+before) — see §10. Originally drafted on branch `paper-methods` from
+main `233dff9` (PR #34 merge) and revised per master HOLD decision +
+panel-stats audit. Every claim below cites a merged public doc **except where explicitly
 labeled as an unmerged master draft** (see the panel-draft note below). No new
 measurements are reported here; no sealed rows are exposed; nothing in this
 document is a result. Companion narrative + ledger: `PAPER_NOTES.md`,
@@ -146,10 +150,12 @@ reproducible via `SOURCE_DATE_EPOCH` (fixed default 2027-01-01T00:00:00Z) —
 regeneration is byte-identical. Markers are per-experiment measurements, **not
 merge verdicts** (`METRICS.md` paper-figure toolchain; PR #23).
 
-**Plot validity note:** `experiments/metrics.csv` is **unchanged by PR #34**
-(sha256 `1b888b188b2ddd0ce1c3e0f60746857d77b974622466ffd68dfdf558b0aa11ba`,
-verified against main `233dff9`) — PR #34 was status-only — so the existing
-PR #23 plots remain valid as built.
+**Plot validity note:** `experiments/metrics.csv` is **unchanged through the
+PR #36/#29/#37/#35/#38 merges** (sha256
+`1b888b188b2ddd0ce1c3e0f60746857d77b974622466ffd68dfdf558b0aa11ba`,
+re-verified on main `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b`) — all five
+were status/docs/tooling-only — so the existing PR #23 plots remain valid as
+built.
 
 ## 6. Pre-registration, holdouts, multiplicity
 
@@ -272,9 +278,10 @@ PR #23 plots remain valid as built.
   of gate two-proportion inference against known-null sessions; a fully
   powered/paired design is explicitly required for retries (E4-b PARK record,
   PR #17). Treat small-n gate z/p values as indicative, not confirmatory (F3).
-  (Open tooling PR #37 proposes paired-SE calibration tooling — PUBLIC-DEV
-  CALIBRATION TOOLING ONLY / NO REAL RUN / TOKEN REQUIRED — not merged, not
-  evidence.)
+  (PR #37 **MERGED** `2a07daf9f1e8a1a405f179423b2be3caf48e41f5` as tooling
+  only — PUBLIC-DEV CALIBRATION TOOLING ONLY / NO REAL RUN / TOKEN REQUIRED
+  per its body; synthetic tests only; **production calibration UNRUN** — not
+  evidence; see §10).
 
 **Panel paired-SE calibration — final master draft A7.3 (UNMERGED / NOT
 LAUNCH-APPROVED until PR #12 lands; required before launch per the draft).**
@@ -387,14 +394,14 @@ timing confirmation still pending.
    to validate it; E2-a's constant sim-tuned 30→40 to clear a pre-registered
    bar (missed by 0.0003 at +30) — both logged transparently.
 
-## 10. Honest current status (2027-01-01, main `233dff9`)
+## 10. Honest current status (2027-01-01, main `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` = PR #38 merge; refreshed after the PR #36 `c19ce26739556f589522caadf3f4e233ad8d7704` / PR #29 `0c7da0d8798dc2fba91c19ba9ef084113e476387` / PR #37 `2a07daf9f1e8a1a405f179423b2be3caf48e41f5` / PR #35 `f77bb26424ea10a25b3f051d5a88624cf7241f22` / PR #38 `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` merges)
 
 **No confirmatory panel evidence exists yet.** Specifically:
 
 - **Sealed panel LAUNCH STOPPED — no sealed panel has run.** Per the final
   master drafts (`HELDOUT_PANEL_2027-01-01.md` + `HELDOUT_PANEL_AMENDMENT_A7.md`,
   master worktree branch `master-hl`; **UNMERGED / NOT LAUNCH-APPROVED until
-  PR #12 lands** — PR #12 OPEN): launch is stopped pending **(a) V4 exclusion
+  PR #12 lands** — PR #12 still OPEN): launch is stopped pending **(a) V4 exclusion
   aggregate overlap** (v4 SHA/count + master-measured aggregate controls —
   sealed overlap 0, exclusion-vs-itself, exclusion-vs-dev; **no v4 overlap
   result exists yet**; any sealed overlap aborts the small panel rather than
@@ -403,21 +410,67 @@ timing confirmation still pending.
   historical reference values and MUST NOT BE USED for launch** (v3 missed raw
   `.fen` list lines and color-reversed forms per the public PR #24 G1 audit).
   Sealed heldout untouched (`CORRECTIONS.md` O-15; `PAPER_NOTES.md` F9; draft
-  A7.6/A7.7).
+  A7.6/A7.7). **Status update 2027-01-01 (master/panel-stats instruction)**:
+  the **V4 gate + runbook have independent GO but the real overlap is NOT
+  RUN**; the **panel decision/launcher has independent sign-off** with checkpoint
+  `a19f95081a2afff7bd1840791cdd96d0320079b9` — remains **LOCAL/UNPUBLISHED,
+  not merged evidence** (not present in any public PR; owner instruction).
+  **No V4/calibration/panel success is claimed.**
+- **PR #37 calibration tooling MERGED but production calibration UNRUN** —
+  merge `2a07daf9f1e8a1a405f179423b2be3caf48e41f5` (2027-01-01T12:56:20Z):
+  5 new files only (`tools/paired_se_calibrate.py`,
+  `tools/run_calibration_production.py`, `PRE-REGISTRATION.md`,
+  `tests/test_paired_se_calibrate.py`, `tests/test_run_calibration_production.py`);
+  per PR body: PUBLIC-DEV CALIBRATION TOOLING ONLY / NO REAL RUN / TOKEN
+  REQUIRED — no production run performed, master-granted public-dev CPU token
+  required before any real execution; research-eval core arithmetic sign-off
+  stands; **runbook v3 in progress** (master instruction 2027-01-01).
+  **No calibration success is claimed.**
 - **No fresh-holdout scan run** — PR #27 delivered the sampling *tool* +
   independent sign-off only; no sample drawn, no results (jsonl
   `sampler-signoff-fresh-holdout-merged-2027-01-01`; `FRESH_HOLDOUT_PROTOCOL.md`
   status section). Draft A7.4 additionally requires **recomputation of the
   150k/232k sizing after any upward calibration** before any fresh scan (§6).
-- **No G1/G2 gate results** for the E7b occupied-only candidate — gates
-  precommitted, not run (jsonl `pr24-e7b-t1-occupied-only-2027-01-01`).
-- **No OPT timing results** — PR #20 is a technical pass only; clean d7/d8
-  timing pending a Mac-local window; wall-time fields from the load-elevated
-  run are not used (jsonl `pr20-opt2-attack-technical-pass-2027-01-01`).
+- **G1/R5 UNRUN; comparator under exact-SHA review** — E7b occupied-only
+  candidate (PR #24, OPEN): current branch head `592500e6abad406d83f62ea6365f326c49930069`
+  (public on origin `refs/heads/e7b-t1-occupied` + PR head ref, verified via
+  `gh`/`git ls-remote` 2027-01-01) has the **comparator + 29 new tests
+  (62 total OK, 1 skipped) under exact-SHA review** (test/review status per
+  master instruction 2027-01-01; PR body still describes the earlier round-3
+  head `f4fda23df9bef2d6db0f1f449dc5fdbdfa126de6`); **G1/R5 UNRUN** — gates
+  pre-committed, not run; R5 must share the later master-approved G1+R5 token
+  (jsonl `pr24-e7b-t1-occupied-only-2027-01-01`).
+- **No OPT timing results** — PR #20 opt-2-attack (OPEN) remains a technical
+  pass only; clean d7/d8 timing pending a Mac-local window; wall-time fields
+  from the load-elevated run are not used (jsonl
+  `pr20-opt2-attack-technical-pass-2027-01-01`). **OPT3 (PR #31, OPEN): Phase A
+  NOT RUN** — public PR head `596c72a0622824918be0dffbfe3e60b39b891cc3` (PR
+  body: no cargo/engine/bench/allocation/timing command has run; no candidate
+  binary SHA, no measured result). The current **`9a79468` runbook execution is
+  HELD for Phase B binary-SHA recipe/remap compatibility review** (master
+  instruction 2027-01-01; `9a79468` is **local/unpublished — not on origin**,
+  verified via `git ls-remote`) — **not execution-ready, not evidence**.
 - **No E8 engine evaluation** for any revision (`BASELINE_E8.md` rev 5 header);
   E8 requires a fresh pre-registered holdout first.
 - **PR #33 regenerated report is merged but post-hoc** — file processing of
   historical data only; its hypotheses require fresh pre-registration (§6, §9).
+- **Merged since the last status refresh** (public merge SHAs via `gh`; prior
+  merge history kept): **PR #36** `c19ce26739556f589522caadf3f4e233ad8d7704`
+  (2027-01-01T12:46:41Z — this methods doc; message-normalized single-commit
+  history); **PR #29** `0c7da0d8798dc2fba91c19ba9ef084113e476387`
+  (2027-01-01T12:48:18Z — E9 knight-outpost card `experiments/e9/outpost-card.md`,
+  docs-only proposal record; still PROPOSAL / NOT APPROVED / NO CODE — merging
+  the doc does not approve the proposal); **PR #37**
+  `2a07daf9f1e8a1a405f179423b2be3caf48e41f5` (2027-01-01T12:56:20Z — calibration
+  tooling; see bullet above); **PR #35** `f77bb26424ea10a25b3f051d5a88624cf7241f22`
+  (2027-01-01T13:04:35Z — R1 queenless rook-endgame card
+  `PROPOSAL_R1_QUEENLESS_ROOK_ENDGAME.md` rev 4.1, **docs-only proposal record,
+  NOT admitted to any panel** — merging the doc does not admit the proposal;
+  card banner remains POST-HOC / NOT APPROVED / NO CODE); **PR #38**
+  `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` (2027-01-01T13:04:44Z — TT Upper
+  best-seen move card `experiments/e10/tt-upper-bestmove-card.md`, **docs-only
+  proposal record, NOT admitted** — banner remains PROPOSAL / NOT APPROVED /
+  NO CODE / NO ENGINE RUN).
 
 **Open eval/strength/allocation candidates and proposals — all `not_evidence` (verified OPEN via `gh pr list` 2027-01-01):**
 
@@ -425,26 +478,27 @@ timing confirmation still pending.
 |---|---|---|
 | #19 | E7 T2-only `df106ee` (bad-bishop penalty) | OPEN; ledgered precise screen 137.8789 (−0.53%) exists on main, but bar margin ~0.04cp so sealed/strength evidence still necessary (F9); any new PR #19 values not on main |
 | #20 | OPT2 opt-2-attack (allocation) | OPEN — TECHNICAL PASS / TIMING PENDING / NOT MERGE APPROVED; `not_evidence` (jsonl) |
-| #24 | E7b-T1 occupied-only gene b | OPEN — CANDIDATE, gates precommitted not run; `not_evidence_for_merge` (jsonl) |
-| #29 | E9 knight-outpost eval card (docs-only) | OPEN — PROPOSAL / NOT APPROVED / NO CODE (PR title via `gh`); not evidence |
-| #31 | OPT3 legal-move retain (allocation) | OPEN — CANDIDATE / TECHNICAL AND TIMING UNVERIFIED / NOT MERGE APPROVED (PR title via `gh`); not evidence |
-| #35 | R1 proposal card — queenless rook-endgame king/rook activity (`PROPOSAL_R1_QUEENLESS_ROOK_ENDGAME.md`, drafted from merged PR #33) | OPEN — **POST-HOC DERIVATION / PROPOSAL / NOT APPROVED / NO CODE; V4 PENDING** — **V3 must not be used for launch**; V4 count/SHA and sealed/dev aggregate overlap are **pending master verification** (master instruction 2027-01-01; PR #35 body itself states the V3 manifest is explicitly not final for this card and must not be cited as final); docs-only, nothing implemented or run; R2 confounded and R3 n=1 per PR body — not evidence |
+| #24 | E7b-T1 occupied-only gene b | OPEN — CANDIDATE, **G1/R5 UNRUN**; current head `592500e6abad406d83f62ea6365f326c49930069` (public on origin, verified via `gh`) with comparator + 29 new tests (62 total OK, 1 skipped) under exact-SHA review (master instruction 2027-01-01); `not_evidence_for_merge` (jsonl) |
+| #31 | OPT3 legal-move retain (allocation) | OPEN — **Phase A NOT RUN**; public head `596c72a0622824918be0dffbfe3e60b39b891cc3` (no commands run per PR body); current `9a79468` runbook execution **HELD for Phase B binary-SHA recipe/remap compatibility review** (master instruction 2027-01-01; local/unpublished, not on origin) — not execution-ready, not evidence |
 
-*Scope note (completeness):* the table lists all open candidate/proposal PRs; the remaining open PRs at this head are process/infrastructure/pre-registration items outside that scope, named so nothing is hidden: **#4** (UCI `go infinite` bestmove-hold fix — engine-code PR), **#9** (E6-b2 PAIR=29-only fallback under amended panel A6 — F9 records it as fallback only under the amended panel), **#12** (one-shot sealed-panel pre-registration — **LAUNCH STOPPED** pending V4 aggregate overlap + paired-SE calibration per the unmerged master drafts; V3 MUST NOT BE USED for launch), **#37** (paired-SE calibration tooling — "PUBLIC-DEV CALIBRATION TOOLING ONLY / NO REAL RUN / TOKEN REQUIRED", synthetic-tested per PR title; open, not merged, no real run — bears on §7's stated limitation but is not evidence). This PR (#36) is the methods document itself.
+*Scope note (completeness):* the table lists all open candidate/proposal PRs (verified via `gh pr list` 2027-01-01 at main `8ee3f86`); the remaining open PRs at this head are process/infrastructure/pre-registration items outside that scope, named so nothing is hidden: **#4** (UCI `go infinite` bestmove-hold fix — engine-code PR), **#9** (E6-b2 PAIR=29-only fallback under amended panel A6 — F9 records it as fallback only under the amended panel), **#12** (one-shot sealed-panel pre-registration — **LAUNCH STOPPED** pending V4 aggregate overlap + paired-SE calibration per the unmerged master drafts; V3 MUST NOT BE USED for launch; still OPEN). Merged since the last refresh and therefore no longer open: **#35** (`f77bb26424ea10a25b3f051d5a88624cf7241f22` — R1 card, docs-only proposal record, NOT admitted), **#38** (`8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` — TT Upper card, docs-only proposal record, NOT admitted), plus earlier **#29** (`0c7da0d…`), **#36** (`c19ce26…` — this doc), **#37** (`2a07daf…` — tooling, production calibration UNRUN). This status refresh rewrites branch `paper-status-update` onto main `8ee3f86` as ONE commit (PR #39).
 
-**Ledger/plot state:** `experiments/metrics.csv` unchanged by PR #34 (sha256
-`1b888b188b2ddd0ce1c3e0f60746857d77b974622466ffd68dfdf558b0aa11ba`) — the PR #23
-paper plots remain valid as built; `experiments.jsonl` at 70 append-only
-objects (PR #34, C-39/C-40). Known ledger gaps tracked as open items: O-15
-(panel paused), O-16 (E5-a2/a3 results in main docs via PR #15 but not in
-metrics.csv), O-1…O-4/O-7/O-8/O-11 (attribution/date/hygiene items,
-`CORRECTIONS.md` §3).
+**Ledger/plot state:** `experiments/metrics.csv` **unchanged through the
+PR #36/#29/#37/#35/#38 merges and this refresh** (sha256
+`1b888b188b2ddd0ce1c3e0f60746857d77b974622466ffd68dfdf558b0aa11ba`, re-verified
+on main `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b`) — the PR #23 paper plots
+remain valid as built; `experiments/paper/series.csv` unchanged (227 lines =
+226 rows + header); `experiments.jsonl` unchanged at 70 append-only objects.
+**No metrics or experiment results changed in this refresh.** Known ledger gaps
+tracked as open items: O-15 (panel LAUNCH STOPPED), O-16 (E5-a2/a3 results in
+main docs via PR #15 but not in metrics.csv), O-1…O-4/O-7/O-8/O-11
+(attribution/date/hygiene items, `CORRECTIONS.md` §3).
 
 ---
 
 ## Sources
 
-**Merged public docs (main `233dff9`):** `PLAN.md` (HL definition, loops, ship
+**Merged public docs (main `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b`):** `PLAN.md` (HL definition, loops, ship
 rule) · `Readme.md` (binding philosophy, license) · `METRICS.md` (canonical
 panel, protocol rules, schema, paper-figure toolchain) · `BASELINE_E3.md`
 §1/§3 (measurement standards, contention rule, pre-registration pattern;
@@ -455,7 +509,16 @@ paper-series addendum, status snapshots) · `CORRECTIONS.md` (C-01…C-40, open
 items O-1…O-16) · `EXPERIMENTS.md` · `ANALYSIS.md` + `games/README.md` +
 `REGENERATED_REPORT.md` (loss analysis, game_09 caveat, post-hoc hypotheses) ·
 `analysis/bench/ANOMALIES.md` rev 3 · `experiments/metrics.csv` +
-`experiments.jsonl` (ledger) · `experiments/paper/series.csv` + PR #23 tools.
+`experiments.jsonl` (ledger) · `experiments/paper/series.csv` + PR #23 tools ·
+`experiments/e9/outpost-card.md` (PR #29 `0c7da0d8798dc2fba91c19ba9ef084113e476387`,
+docs-only proposal record — still NOT APPROVED/NO CODE) · PR #37 tooling
+`2a07daf9f1e8a1a405f179423b2be3caf48e41f5` (`tools/paired_se_calibrate.py`,
+`tools/run_calibration_production.py`, `PRE-REGISTRATION.md` + synthetic tests;
+NO REAL RUN — production calibration UNRUN) · this doc via PR #36
+`c19ce26739556f589522caadf3f4e233ad8d7704` · `PROPOSAL_R1_QUEENLESS_ROOK_ENDGAME.md`
+(PR #35 `f77bb26424ea10a25b3f051d5a88624cf7241f22`, docs-only proposal record — NOT admitted) ·
+`experiments/e10/tt-upper-bestmove-card.md` (PR #38 `8ee3f8699ffd57cddaf20d36ad1defac3ad3977b`,
+docs-only proposal record — NOT admitted, still PROPOSAL / NOT APPROVED / NO CODE).
 
 **Unmerged final master drafts (cited as drafts only — NOT launch-approved
 until PR #12 lands; PR #12 OPEN):** `/Users/thibaut/ws/morue-master/HELDOUT_PANEL_2027-01-01.md`
