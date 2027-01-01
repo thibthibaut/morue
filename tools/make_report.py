@@ -7,8 +7,9 @@ classification table (losses.md fragment) with failure classes:
     static evals roughly agree -> search problem, not eval problem
   - eval misjudgment: |morue static - SF static| > 80cp at the critical
     position -> morue mis-scores the position itself
-  - endgame misunderstanding: critical position has <=8 pieces or no queens
-    and low non-pawn material
+  - endgame misunderstanding: critical position is an endgame by the
+    CANONICAL definition shared by all tools (e8_common.is_endgame:
+    non-pawn material <= 2400, matching morue's KING_TAPER_CAP)
   - positional/slow squeeze: no single >100cp blunder found (fallback max-swing)
   - timing noise flag: morue's wall time on the critical move > 2.5x movetime
 
@@ -19,6 +20,8 @@ import json
 from pathlib import Path
 
 import chess
+
+import e8_common
 
 PIECE_V = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
            chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}
@@ -66,7 +69,10 @@ def classify(crit, movetime_s):
     swing = crit["swing_cp"]
     wall = crit.get("morue_wall_s")
 
-    is_endgame = pieces <= 8 or (queens == 0 and npm <= 1600)
+    # Canonical endgame definition shared by ALL tools (e8_common.is_endgame,
+    # non-pawn material <= 2400 = morue KING_TAPER_CAP). Replaces the old
+    # inconsistent local rule (pieces <= 8 or (queens == 0 and npm <= 1600)).
+    is_endgame = e8_common.is_endgame(board)
     if wall is not None and wall > 2.5 * movetime_s:
         notes.append(f"TIMING NOISE: morue move took {wall}s (movetime {movetime_s}s)")
 
@@ -94,12 +100,12 @@ def classify(crit, movetime_s):
     return cls, notes, lost_in_exchange
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--games", default="games")
     ap.add_argument("--analysis", default="analysis")
     ap.add_argument("--movetime", type=float, default=0.15)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     results = json.load(open(Path(args.games) / "results.json"))
     reports = json.load(open(Path(args.analysis) / "analysis.json"))
@@ -138,9 +144,8 @@ def main():
             lines.append(f"- game {rep['game_idx']} ({rep['suite']} sf{rep['sf_elo']}): "
                          + "; ".join(rep["classification_notes"]))
     out = Path(args.analysis) / "losses.md"
-    out.write_text("\n".join(lines) + "\n")
-    with open(Path(args.analysis) / "analysis_classified.json", "w") as f:
-        json.dump(reports, f, indent=1)
+    e8_common.atomic_write_text(out, "\n".join(lines) + "\n")
+    e8_common.atomic_write_json(Path(args.analysis) / "analysis_classified.json", reports)
     print(f"wrote {out}")
     print("class counts:", classes)
 

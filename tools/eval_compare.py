@@ -17,55 +17,29 @@ import subprocess
 from pathlib import Path
 
 import chess
+import e8_common
+from e8_common import ToolError
 
-MORUE = "/Users/thibaut/ws/morue-main-ref/moruesec"
-SF = "/opt/homebrew/opt/stockfish/bin/stockfish"
+MORUE = e8_common.DEFAULT_MORUE
+SF = e8_common.DEFAULT_SF
 
 PIECE_V = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
            chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}
 
 
 def morue_static_batch(fens):
-    inp = "\n".join(fens) + "\n"
-    out = subprocess.run([MORUE, "--eval"], input=inp, capture_output=True, text=True).stdout
-    scores = []
-    for line in out.splitlines():
-        line = line.strip()
-        if line:
-            scores.append(None if line == "ERROR" else int(line))
-    return scores
+    """Module-level (monkeypatchable) wrapper around the validated e8_common
+    batch: output length == input length checked loudly, ERROR rows mapped
+    cleanly (None + .errors + stderr warning), timeout/returncode/stderr
+    validated. Uses the module global MORUE (set by --morue)."""
+    return e8_common.morue_static_batch(MORUE, fens)
 
 
 def sf_static_batch(fens, chunk=40):
-    """Static eval (cp, White perspective) via SF `eval` in batch mode.
-
-    Interactive piped mode flushes unreliably, so send all commands upfront
-    plus `quit` and parse the captured output at process exit. Terminal
-    positions (mate/stalemate) produce no 'Final evaluation' line in SF 19,
-    so they are filtered out and returned as None. Chunks are verified by
-    line count; a mismatching chunk is redone one position at a time.
-    """
-    import re as _re
-    results = [None] * len(fens)
-    # filter terminal positions
-    todo = [(i, f) for i, f in enumerate(fens)
-            if not chess.Board(f).is_game_over(claim_draw=True)]
-    for c0 in range(0, len(todo), chunk):
-        part = todo[c0:c0 + chunk]
-        cmds = "".join(f"position fen {f}\neval\n" for _, f in part) + "quit\n"
-        out = subprocess.run([SF], input=cmds, capture_output=True, text=True).stdout
-        finals = _re.findall(r"Final evaluation\s+([+-]?[0-9.]+)", out)
-        if len(finals) == len(part):
-            for (i, _), v in zip(part, finals):
-                results[i] = int(round(float(v) * 100))
-        else:
-            # redo individually
-            for i, f in part:
-                cmds1 = f"position fen {f}\neval\nquit\n"
-                out1 = subprocess.run([SF], input=cmds1, capture_output=True, text=True).stdout
-                m = _re.findall(r"Final evaluation\s+([+-]?[0-9.]+)", out1)
-                results[i] = int(round(float(m[0]) * 100)) if m else None
-    return results
+    """Module-level (monkeypatchable) wrapper around the validated e8_common
+    SF `eval` batch. In-check positions -> None recorded in .in_check
+    (legitimate); hard mismatches -> .errors with loud warning."""
+    return e8_common.sf_static_batch(SF, fens, chunk=chunk)
 
 
 def passed_pawns(board, color):
@@ -98,7 +72,7 @@ def features(board):
     npm = sum(PIECE_V[p.piece_type] for p in pm.values()
               if p.piece_type not in (chess.PAWN, chess.KING))
     f["non_pawn_material"] = npm
-    f["phase"] = "endgame" if npm <= 2400 else "middlegame"
+    f["phase"] = "endgame" if e8_common.is_endgame(board) else "middlegame"
     f["queens"] = sum(1 for p in pm.values() if p.piece_type == chess.QUEEN)
     # material balance (white - black), morue values
     wm = sum(PIECE_V[p.piece_type] for p in pm.values() if p.color == chess.WHITE)
@@ -196,43 +170,71 @@ def bucket_stats(rows, key_fn, min_samples=4):
     return out
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--positions", nargs="+", required=True)
+    ap.add_argument("--critical", action="append", default=[],
+                    help="critical FEN file(s), repeatable; default convention: "
+                         "the LAST --positions file is the critical set")
     ap.add_argument("--out", default="analysis")
     ap.add_argument("--n", type=int, default=200)
-    args = ap.parse_args()
+    ap.add_argument("--morue", default=e8_common.DEFAULT_MORUE)
+    ap.add_argument("--sf", default=e8_common.DEFAULT_SF)
+    args = ap.parse_args(argv)
+    global MORUE, SF
+    MORUE, SF = args.morue, args.sf
 
-    # load + dedupe, critical FENs first
-    fens = []
-    seen = set()
+    # load + dedupe (order-preserving)
+    per_file = {p: [l.strip() for l in open(p) if l.strip()] for p in args.positions}
+    fens, seen = [], set()
     for p in args.positions:
-        for line in open(p):
-            line = line.strip()
-            if line and line not in seen:
+        for line in per_file[p]:
+            if line not in seen:
                 seen.add(line)
                 fens.append(line)
-    critical_count = len([l for l in open(args.positions[-1]).read().splitlines() if l.strip()]) \
-        if args.positions else 0
+    # critical set: explicit --critical files, else LAST --positions file
+    # (convention kept from the original tool; research-eval driver relies on it)
+    crit_files = args.critical or ([args.positions[-1]] if args.positions else [])
+    crit_fens = []
+    for p in crit_files:
+        lines = per_file.get(p)
+        if lines is None:
+            lines = [l.strip() for l in open(p) if l.strip()]
+        for line in lines:
+            if line not in crit_fens:
+                crit_fens.append(line)
+    n_input = len(fens)
     if len(fens) > args.n:
-        # keep all critical (first file assumed critical if named so), sample rest evenly
-        step = len(fens) / args.n
-        fens = [fens[int(i * step)] for i in range(args.n)]
-    print(f"evaluating {len(fens)} positions")
+        # critical-first sampling (e8_common): ALL critical FENs always kept,
+        # remaining slots filled by even sampling of the rest. Replaces the old
+        # dead `critical_count` code that computed a count and never used it.
+        fens = e8_common.critical_first_sample(fens, crit_fens, args.n)
+    print(f"evaluating {len(fens)} positions (of {n_input} loaded; "
+          f"{len([f for f in crit_fens if f in set(fens)])} critical kept)")
 
     boards = [chess.Board(f) for f in fens]
     feats = [features(b) for b in boards]
     morue_scores = morue_static_batch(fens)
+    e8_common.validate_batch_lengths("eval_compare morue batch", len(fens), len(morue_scores))
     print("morue batch done", flush=True)
     sf_scores = sf_static_batch(fens)
+    e8_common.validate_batch_lengths("eval_compare sf batch", len(fens), len(sf_scores))
     print("SF static batch done", flush=True)
+    morue_errors = list(getattr(morue_scores, "errors", []))
+    sf_errors = list(getattr(sf_scores, "errors", []))
+    sf_in_check = list(getattr(sf_scores, "in_check", []))
 
     rows = []
+    n_excluded = 0
     for fen, ft, m, s in zip(fens, feats, morue_scores, sf_scores):
         if m is None or s is None:
+            n_excluded += 1
             continue
         rows.append({"fen": fen, "features": ft, "morue_cp": m, "sf_cp": s,
                      "diff_cp": m - s})
+    if not rows:
+        raise ToolError("eval_compare: zero comparable rows (every static eval "
+                        "missing) — refusing to emit empty diffs")
     diffs = [r["diff_cp"] for r in rows]
     mean = sum(diffs) / len(diffs)
     mae = sum(abs(d) for d in diffs) / len(diffs)
@@ -271,6 +273,10 @@ def main():
 
     top = sorted(rows, key=lambda r: -abs(r["diff_cp"]))[:25]
     out = {"n": len(rows), "mean_diff_cp": round(mean, 1), "mae_cp": round(mae, 1),
+           "n_input": n_input, "n_sampled": len(fens), "n_excluded_missing": n_excluded,
+           "morue_error_rows": morue_errors, "sf_error_rows": sf_errors,
+           "sf_in_check_excluded": sf_in_check,
+           "critical_fens_kept": [f for f in crit_fens if f in set(fens)],
            "buckets": buckets,
            "top_disagreements": [
                {"fen": r["fen"], "morue_cp": r["morue_cp"], "sf_cp": r["sf_cp"],
@@ -281,8 +287,7 @@ def main():
            "rows": rows}
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "eval_compare.json", "w") as f:
-        json.dump(out, f, indent=1)
+    e8_common.atomic_write_json(out_dir / "eval_compare.json", out)
 
     # markdown summary
     lines = ["# morue static eval vs Stockfish static eval\n",
@@ -299,8 +304,7 @@ def main():
     lines.append("|---|---|---|---|")
     for r in top:
         lines.append(f"| `{r['fen']}` | {r['morue_cp']} | {r['sf_cp']} | {r['diff_cp']} |")
-    with open(out_dir / "eval_compare.md", "w") as f:
-        f.write("\n".join(lines) + "\n")
+    e8_common.atomic_write_text(out_dir / "eval_compare.md", "\n".join(lines) + "\n")
     print(f"wrote {out_dir}/eval_compare.json and eval_compare.md")
 
 

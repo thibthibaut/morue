@@ -24,6 +24,9 @@ import chess
 import chess.engine
 import chess.pgn
 
+import e8_common
+from e8_common import ToolError
+
 
 def load_fens(path, limit=None, offset=0):
     fens = []
@@ -56,51 +59,89 @@ def pick_spread(fens, n):
 
 def play_game(morue_path, sf_path, fen, morue_white, sf_elo, movetime_ms,
               max_plies, game_idx, out_dir, suite_name):
+    """Play one game and save its PGN. Hardened: engines spawned via
+    e8_common.UCIEngine (own process group, stderr capture, watchdog around
+    every play call, SF configure failure cleanup, returncode/stderr validated
+    on close, process-group cleanup on parent kill).
+
+    Ply-cap and null-move games are recorded as termination
+    'ply_cap_adjudicated'/'null_move_adjudicated' with morue_result
+    'adjudicated' and PGN Result '*' — they are NEVER counted as real draws
+    (use summarize_results)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     board = chess.Board(fen)
-    morue = chess.engine.SimpleEngine.popen_uci(morue_path)
-    sf = chess.engine.SimpleEngine.popen_uci(sf_path)
+    game = chess.pgn.Game()
+    game.headers["Event"] = f"morue vs SF{sf_elo} analysis match"
+    game.headers["Site"] = "local mac"
+    game.headers["Date"] = time.strftime("%Y.%m.%d")
+    game.headers["White"] = "morue" if morue_white else f"Stockfish-{sf_elo}"
+    game.headers["Black"] = f"Stockfish-{sf_elo}" if morue_white else "morue"
+    game.headers["SetUp"] = "1"
+    game.headers["FEN"] = fen
+    game.headers["Suite"] = suite_name
+    game.headers["MorueMovetimeMs"] = str(movetime_ms)
+    game.headers["SFElo"] = str(sf_elo)
+
+    out = {"game_idx": game_idx, "suite": suite_name, "fen": fen,
+           "morue_white": morue_white, "sf_elo": sf_elo}
+    morue = sf = None
+    node = game
+    move_times = []  # (ply, engine, wall_seconds)
+    plies = 0
+    load_samples = []
+    termination = "normal"
+    adjudicated = False
+    error = None
     try:
-        sf.configure({"UCI_LimitStrength": True, "UCI_Elo": sf_elo,
-                      "Threads": 1, "Hash": 16})
-        limit = chess.engine.Limit(time=movetime_ms / 1000.0)
-        game = chess.pgn.Game()
-        game.headers["Event"] = f"morue vs SF{sf_elo} analysis match"
-        game.headers["Site"] = "local mac"
-        game.headers["Date"] = time.strftime("%Y.%m.%d")
-        game.headers["White"] = "morue" if morue_white else f"Stockfish-{sf_elo}"
-        game.headers["Black"] = f"Stockfish-{sf_elo}" if morue_white else "morue"
-        game.headers["SetUp"] = "1"
-        game.headers["FEN"] = fen
-        game.headers["Suite"] = suite_name
-        game.headers["MorueMovetimeMs"] = str(movetime_ms)
-        game.headers["SFElo"] = str(sf_elo)
+        try:
+            morue = e8_common.UCIEngine(morue_path, name="morue", timeout=30)
+            sf = e8_common.UCIEngine(sf_path, name="sf", timeout=30)
+            sf.configure({"UCI_LimitStrength": True, "UCI_Elo": sf_elo,
+                          "Threads": 1, "Hash": 16})  # kills engine on failure
+            limit = chess.engine.Limit(time=movetime_ms / 1000.0)
+            watchdog_s = movetime_ms / 1000.0 + 60
+            while not board.is_game_over(claim_draw=True) and plies < max_plies:
+                load_samples.append(os.getloadavg()[0])
+                is_morue_turn = (board.turn == chess.WHITE) == morue_white
+                engine = morue if is_morue_turn else sf
+                t0 = time.perf_counter()
+                result = engine.play(board, limit, watchdog_s)
+                dt = time.perf_counter() - t0
+                if result.move is None:
+                    termination = "null_move_adjudicated"
+                    adjudicated = True
+                    break
+                move_times.append((plies, "morue" if is_morue_turn else "sf", round(dt, 3)))
+                node = node.add_variation(result.move)
+                board.push(result.move)
+                plies += 1
+            if not adjudicated and not board.is_game_over(claim_draw=True) and plies >= max_plies:
+                termination = "ply_cap_adjudicated"
+                adjudicated = True
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+            termination = "engine_error"
 
-        node = game
-        move_times = []  # (ply, engine, wall_seconds)
-        plies = 0
-        load_samples = []
-        while not board.is_game_over(claim_draw=True) and plies < max_plies:
-            load_samples.append(os.getloadavg()[0])
-            is_morue_turn = (board.turn == chess.WHITE) == morue_white
-            engine = morue if is_morue_turn else sf
-            t0 = time.perf_counter()
-            try:
-                result = engine.play(board, limit)
-            except chess.engine.EngineError as e:
-                return {"error": f"engine error: {e}", "plies": plies}
-            dt = time.perf_counter() - t0
-            if result.move is None:
-                break
-            move_times.append((plies, "morue" if is_morue_turn else "sf", round(dt, 3)))
-            node = node.add_variation(result.move)
-            board.push(result.move)
-            plies += 1
-
-        result_str = board.result(claim_draw=True)
-        if plies >= max_plies and not board.is_game_over(claim_draw=True):
-            result_str = "1/2-1/2"  # ply-cap adjudication
-            game.headers["Termination"] = "ply cap adjudicated draw"
+        if error is not None:
+            result_str, morue_result = "*", "error"
+        elif adjudicated:
+            result_str, morue_result = "*", "adjudicated"
+        else:
+            result_str = board.result(claim_draw=True)
+            if result_str == "1-0":
+                morue_result = "win" if morue_white else "loss"
+            elif result_str == "0-1":
+                morue_result = "loss" if morue_white else "win"
+            else:
+                morue_result = "draw"
         game.headers["Result"] = result_str
+        game.headers["Termination"] = {
+            "normal": "normal",
+            "ply_cap_adjudicated": "ply cap adjudicated (NOT counted as a draw)",
+            "null_move_adjudicated": "engine null move adjudicated (NOT counted as a draw)",
+            "engine_error": f"engine error: {error}",
+        }[termination]
 
         # timing noise flags
         mt = movetime_ms / 1000.0
@@ -108,45 +149,56 @@ def play_game(morue_path, sf_path, fen, morue_white, sf_elo, movetime_ms,
         avg_load = sum(load_samples) / len(load_samples) if load_samples else 0.0
 
         pgn_path = out_dir / f"game_{game_idx:02d}_{suite_name}_sf{sf_elo}_{'w' if morue_white else 'b'}.pgn"
-        with open(pgn_path, "w") as f:
-            f.write(str(game))
-            f.write("\n\n")
+        e8_common.atomic_write_text(pgn_path, str(game) + "\n\n")
 
-        morue_result = None
-        if result_str == "1-0":
-            morue_result = "win" if morue_white else "loss"
-        elif result_str == "0-1":
-            morue_result = "loss" if morue_white else "win"
-        else:
-            morue_result = "draw"
-
-        return {
-            "game_idx": game_idx,
-            "suite": suite_name,
-            "fen": fen,
-            "morue_white": morue_white,
-            "sf_elo": sf_elo,
+        out.update({
             "result": result_str,
             "morue_result": morue_result,
             "plies": plies,
+            "termination": termination,
+            "adjudicated": adjudicated,
             "pgn": str(pgn_path),
             "move_times": move_times,
             "slow_moves": slow,
             "avg_load": round(avg_load, 2),
             "max_load": round(max(load_samples), 2) if load_samples else 0.0,
-        }
+        })
+        if error is not None:
+            out["error"] = error
     finally:
-        for e in (morue, sf):
-            try:
-                e.quit()
-            except Exception:
-                pass
+        cleanup = {}
+        for name, eng in (("morue", morue), ("sf", sf)):
+            if eng is not None:
+                try:
+                    cleanup[name] = eng.close()  # validates returncode + stderr
+                except Exception as e:
+                    cleanup[name] = {"close_error": f"{type(e).__name__}: {e}"}
+        out["engine_cleanup"] = cleanup
+    return out
 
 
-def main():
+def summarize_results(results):
+    """Count outcomes. Adjudicated (ply-cap / null-move) and error games are
+    reported SEPARATELY and never counted as real draws."""
+    s = {"win": 0, "loss": 0, "draw": 0, "adjudicated": 0, "error": 0,
+         "total": len(results)}
+    for r in results:
+        mr = r.get("morue_result")
+        if "error" in r or mr == "error":
+            s["error"] += 1
+        elif mr == "adjudicated" or r.get("adjudicated"):
+            s["adjudicated"] += 1
+        elif mr in ("win", "loss", "draw"):
+            s[mr] += 1
+        else:
+            s["error"] += 1
+    return s
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--morue", default="/Users/thibaut/ws/morue-main-ref/moruesec")
-    ap.add_argument("--stockfish", default="/opt/homebrew/opt/stockfish/bin/stockfish")
+    ap.add_argument("--morue", default=e8_common.DEFAULT_MORUE)
+    ap.add_argument("--stockfish", default=e8_common.DEFAULT_SF)
     ap.add_argument("--out", default="games")
     ap.add_argument("--movetime", type=int, default=150, help="ms per move")
     ap.add_argument("--max-plies", type=int, default=160)
@@ -156,24 +208,35 @@ def main():
     ap.add_argument("--endgame-games", type=int, default=12, help="games from endgame suite")
     ap.add_argument("--elo-split", type=int, default=2,
                     help="of the games per suite, this many at the higher Elo (rest at 1800)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     plan = []  # (suite_name, fen, sf_elo)
-    if args.book_games > 0 and os.path.exists(args.book_exits):
-        fens = pick_spread(load_fens(args.book_exits), args.book_games)
-        hi = args.elo_split
-        for i, fen in enumerate(fens):
-            elo = 2500 if i < hi else 1800
-            plan.append(("book", fen, elo))
-    if args.endgame_games > 0 and os.path.exists(args.endgame_suite):
-        fens = pick_spread(load_fens(args.endgame_suite), args.endgame_games)
-        hi = args.elo_split
-        for i, fen in enumerate(fens):
-            elo = 2500 if i < hi else 1800
-            plan.append(("endgame", fen, elo))
+    if args.book_games > 0:
+        if os.path.exists(args.book_exits):
+            fens = pick_spread(load_fens(args.book_exits), args.book_games)
+            hi = args.elo_split
+            for i, fen in enumerate(fens):
+                elo = 2500 if i < hi else 1800
+                plan.append(("book", fen, elo))
+        else:
+            print(f"WARNING: requested book suite missing: {args.book_exits} "
+                  f"({args.book_games} games skipped)", file=sys.stderr)
+    if args.endgame_games > 0:
+        if os.path.exists(args.endgame_suite):
+            fens = pick_spread(load_fens(args.endgame_suite), args.endgame_games)
+            hi = args.elo_split
+            for i, fen in enumerate(fens):
+                elo = 2500 if i < hi else 1800
+                plan.append(("endgame", fen, elo))
+        else:
+            print(f"WARNING: requested endgame suite missing: {args.endgame_suite} "
+                  f"({args.endgame_games} games skipped)", file=sys.stderr)
+    if (args.book_games > 0 or args.endgame_games > 0) and not plan:
+        raise ToolError("no games planned: every requested suite file is missing "
+                        f"(book={args.book_exits}, endgame={args.endgame_suite})")
 
     print(f"Plan: {len(plan)} games, movetime={args.movetime}ms, max_plies={args.max_plies}")
     print(f"Load average at start: {os.getloadavg()}")
@@ -187,20 +250,19 @@ def main():
         results.append(r)
         status = r.get("morue_result", r.get("error", "?"))
         print(f"[{idx+1}/{len(plan)}] {suite} sf{elo} morue={'W' if morue_white else 'B'} "
-              f"-> {r.get('result')} (morue {status}) plies={r.get('plies')} "
-              f"wall={r['wall_seconds']}s load={r.get('avg_load')}", flush=True)
-        # checkpoint after each game
-        with open(out_dir / "results.json", "w") as f:
-            json.dump(results, f, indent=1)
+              f"-> {r.get('result')} (morue {status}, {r.get('termination')}) "
+              f"plies={r.get('plies')} wall={r['wall_seconds']}s load={r.get('avg_load')}",
+              flush=True)
+        # checkpoint after each game (atomic)
+        e8_common.atomic_write_json(out_dir / "results.json", results)
 
-    wins = sum(1 for r in results if r.get("morue_result") == "win")
-    losses = sum(1 for r in results if r.get("morue_result") == "loss")
-    draws = sum(1 for r in results if r.get("morue_result") == "draw")
-    errors = sum(1 for r in results if "error" in r)
-    print(f"\nFinal: morue {wins}W {losses}L {draws}D, errors={errors}")
+    s = summarize_results(results)
+    print(f"\nFinal: morue {s['win']}W {s['loss']}L {s['draw']}D, "
+          f"adjudicated={s['adjudicated']} (ply-cap/null-move, NOT real draws), "
+          f"errors={s['error']}")
     print(f"Load average at end: {os.getloadavg()}")
-    with open(out_dir / "results.json", "w") as f:
-        json.dump(results, f, indent=1)
+    e8_common.atomic_write_json(out_dir / "results.json", results)
+    return s
 
 
 if __name__ == "__main__":

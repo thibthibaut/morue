@@ -46,6 +46,8 @@ from pathlib import Path
 
 import chess
 import chess.engine
+import e8_common
+from e8_common import ToolError
 
 DEFAULT_MORUE = "/Users/thibaut/ws/morue-main-ref/moruesec"
 DEFAULT_SF = "/opt/homebrew/opt/stockfish/bin/stockfish"
@@ -72,44 +74,28 @@ def cp_to_white(cp, side_to_move_white):
 
 
 def morue_static_batch(morue_path, fens):
-    inp = "\n".join(fens) + "\n"
-    out = subprocess.run([morue_path, "--eval"], input=inp,
-                         capture_output=True, text=True).stdout
-    scores = []
-    for line in out.splitlines():
-        line = line.strip()
-        if line:
-            scores.append(None if line == "ERROR" else int(line))
-    return scores
+    """Validated batch (e8_common): output length == input length checked loudly,
+    ERROR rows mapped cleanly (None + .errors + stderr warning), subprocess
+    timeout/returncode/stderr validated."""
+    return e8_common.morue_static_batch(morue_path, fens)
 
 
 def sf_static_batch(sf_path, fens, chunk=40):
-    """SF `eval` static evals (cp, White perspective). In-check positions
-    yield None (SF19 prints 'Final evaluation: none (in check)')."""
-    results = [None] * len(fens)
-    todo = [(i, f) for i, f in enumerate(fens)
-            if not chess.Board(f).is_game_over(claim_draw=True)]
-    for c0 in range(0, len(todo), chunk):
-        part = todo[c0:c0 + chunk]
-        cmds = "".join(f"position fen {f}\neval\n" for _, f in part) + "quit\n"
-        out = subprocess.run([sf_path], input=cmds, capture_output=True, text=True).stdout
-        finals = re.findall(r"Final evaluation\s+([+-]?[0-9.]+)", out)
-        if len(finals) == len(part):
-            for (i, _), v in zip(part, finals):
-                results[i] = int(round(float(v) * 100))
-        else:
-            for i, f in part:
-                out1 = subprocess.run([sf_path], input=f"position fen {f}\neval\nquit\n",
-                                      capture_output=True, text=True).stdout
-                m = re.findall(r"Final evaluation\s+([+-]?[0-9.]+)", out1)
-                results[i] = int(round(float(m[0]) * 100)) if m else None
-    return results
+    """Validated SF `eval` batch (e8_common). In-check positions yield None and
+    are recorded in .in_check (legitimate, SF19 refuses static eval in check) —
+    NOT errors; hard mismatches go to .errors with a loud warning."""
+    return e8_common.sf_static_batch(sf_path, fens, chunk=chunk)
 
 
-def morue_search_raw(morue_path, fen, depth, cap_s):
+def morue_search_raw(morue_path, fen, depth, cap_s, watchdog_margin_s=60):
     """One fixed-depth morue search in a FRESH process (cold TT).
-    Parses the single final info line + bestmove directly. A SIGALRM
-    watchdog kills the process if it ever stalls past cap + 60s."""
+    Parses the single final info line + bestmove directly, tolerantly (extra
+    info fields ignored, e8_common.parse_morue_info_line). A SIGALRM watchdog
+    kills the process group if it stalls past cap + watchdog_margin_s.
+    Error codes: exited_without_bestmove (EOF, no bestmove line),
+    bestmove_without_parsed_info (bestmove seen but no info line parsed),
+    null_bestmove_on_nonterminal (bestmove 0000 on a non-terminal board),
+    timeout_no_bestmove (watchdog fired)."""
     import signal
 
     class _Timeout(Exception):
@@ -124,34 +110,32 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
     cmds = (f"uci\nisready\nposition fen {fen}\n"
             f"go depth {depth} movetime {cap_ms}\n")
     t0 = time.perf_counter()
-    proc = subprocess.Popen([morue_path], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True)
+    proc = e8_common.spawn_managed([morue_path])
     proc.stdin.write(cmds)
     proc.stdin.flush()
     info = {}
     bestmove = None
+    timed_out = False
     old_handler = signal.signal(signal.SIGALRM, _alarm)
-    signal.alarm(int(cap_s + 60))
+    signal.alarm(max(1, int(cap_s + watchdog_margin_s)))
     try:
         while True:
             line = proc.stdout.readline()
             if not line:
                 break
             line = line.strip()
-            m = re.match(r"info depth (\d+) score (cp (-?\d+)|mate (-?\d+)) nodes (\d+)", line)
-            if m:
-                d = int(m.group(1))
-                if m.group(3) is not None:
-                    cp = cp_to_white(int(m.group(3)), stm_white)
+            parsed = e8_common.parse_morue_info_line(line)
+            if parsed:
+                if parsed["cp"] is not None:
+                    cp = cp_to_white(parsed["cp"], stm_white)
                 else:
-                    cp = mate_to_cp(int(m.group(4)), stm_white)
-                info = {"depth": d, "score_cp": cp, "nodes": int(m.group(5))}
+                    cp = mate_to_cp(parsed["mate"], stm_white)
+                info = {"depth": parsed["depth"], "score_cp": cp, "nodes": parsed["nodes"]}
             if line.startswith("bestmove"):
                 bestmove = line.split()[1]
                 break
     except _Timeout:
-        pass
+        timed_out = True
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old_handler)
@@ -161,7 +145,7 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
         proc.stdin.flush()
         proc.wait(timeout=5)
     except Exception:
-        proc.kill()
+        e8_common._kill_group(proc)
     stderr_tail = ""
     try:
         stderr_tail = (proc.stderr.read() or "")[-500:]
@@ -169,10 +153,15 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
         pass
     returncode = proc.returncode
     achieved = info.get("depth")
-    timed_out = wall >= cap_s + 55
     error = None
-    if bestmove is None and not timed_out:
-        error = "exited_without_bestmove" if wall < cap_s else "no_bestmove_within_cap"
+    if timed_out:
+        error = "timeout_no_bestmove"
+    elif bestmove is None:
+        error = "exited_without_bestmove"
+    elif not info:
+        error = "bestmove_without_parsed_info"
+    elif bestmove == "0000" and not board.is_game_over(claim_draw=True):
+        error = "null_bestmove_on_nonterminal"
     return {
         "move": None if bestmove in (None, "0000") else bestmove,
         "score_cp": info.get("score_cp"),
@@ -186,14 +175,22 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
     }
 
 
-def sf_search_fresh(sf_path, fen, depth, cap_s):
-    """One fixed-depth SF19 search in a FRESH process (cold TT), Threads=1."""
+def sf_search_fresh(sf_path, fen, depth, cap_s, watchdog_margin_s=60):
+    """One fixed-depth SF19 search in a FRESH process (cold TT), Threads=1.
+    Hardened via e8_common.UCIEngine: own process group, stderr captured,
+    watchdog around analyse (kills the group on stall), returncode/stderr
+    validated on close and recorded per row."""
     board = chess.Board(fen)
-    engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+    out = {"move": None, "score_cp": None, "nodes": None, "achieved_depth": None,
+           "wall_s": None, "capped": False, "pv": [], "error": None,
+           "returncode": None, "stderr_tail": ""}
+    eng = None
     try:
-        engine.configure({"Threads": 1, "Hash": 16})
+        eng = e8_common.UCIEngine(sf_path, name="sf", timeout=30)
+        eng.configure({"Threads": 1, "Hash": 16})
         t0 = time.perf_counter()
-        info = engine.analyse(board, chess.engine.Limit(depth=depth, time=cap_s))
+        info = eng.analyse(board, chess.engine.Limit(depth=depth, time=cap_s),
+                           watchdog_s=cap_s + watchdog_margin_s)
         wall = time.perf_counter() - t0
         pv = info.get("pv") or []
         score = info.get("score")
@@ -206,7 +203,7 @@ def sf_search_fresh(sf_path, fen, depth, cap_s):
             else:
                 cp = s.cp
         achieved = info.get("depth")
-        return {
+        out.update({
             "move": pv[0].uci() if pv else None,
             "score_cp": cp,
             "nodes": info.get("nodes"),
@@ -214,12 +211,27 @@ def sf_search_fresh(sf_path, fen, depth, cap_s):
             "wall_s": round(wall, 2),
             "capped": bool(achieved is not None and achieved < depth) or wall >= cap_s,
             "pv": [m.uci() for m in pv[:5]],
-        }
+        })
+    except ToolError as e:
+        out["error"] = str(e)
+        out["capped"] = True
+        if eng is not None:
+            eng.kill()  # don't wait out the close watchdog on a hung engine
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+        if eng is not None:
+            eng.kill()
     finally:
-        try:
-            engine.quit()
-        except Exception:
-            pass
+        if eng is not None:
+            try:
+                info = eng.close()
+                out["returncode"] = info["returncode"]
+                out["stderr_tail"] = info["stderr_tail"]
+                if info["returncode"] not in (0, None) and out["error"] is None:
+                    out["error"] = f"sf exit code {info['returncode']}"
+            except Exception as e:
+                out["error"] = out["error"] or f"close failed: {e}"
+    return out
 
 
 def bench_fen(morue_path, sf_path, fen, depths, cap_s):
@@ -248,6 +260,8 @@ def bench_fen(morue_path, sf_path, fen, depths, cap_s):
             "sf_move": s1["move"], "sf_score_cp": s1["score_cp"],
             "sf_nodes": s1["nodes"], "sf_achieved_depth": s1["achieved_depth"],
             "sf_wall_s": s1["wall_s"], "sf_capped": s1["capped"],
+            "sf_error": s1.get("error"), "sf_returncode": s1.get("returncode"),
+            "sf_stderr_tail": s1.get("stderr_tail", ""),
             "sf_deterministic": (s1["move"] == s2["move"] and s1["score_cp"] == s2["score_cp"]
                                  and s1["nodes"] == s2["nodes"]),
             "sf_pv": s1["pv"],
@@ -268,7 +282,7 @@ def write_readme(out_dir):
     readme = out_dir / "README.md"
     if readme.exists():
         return
-    readme.write_text("""# loss_bench output schema
+    e8_common.atomic_write_text(readme, """# loss_bench output schema
 
 Generated by `tools/loss_bench.py` (fixed-depth morue vs SF19 benchmark).
 Re-run: `uv run --with python-chess tools/loss_bench.py --fens <file.fen> --depths 4,6,8 --out <dir>`
@@ -305,9 +319,11 @@ Re-run: `uv run --with python-chess tools/loss_bench.py --fens <file.fen> --dept
 | score_diff_cp | morue_score_cp - sf_score_cp (White perspective) |
 | morue_static_cp / sf_static_cp | static evals (White perspective); sf null if in-check |
 | static_diff_cp | morue_static_cp - sf_static_cp |
+| morue_error / sf_error | hard failure codes (exited_without_bestmove, bestmove_without_parsed_info, null_bestmove_on_nonterminal, timeout_no_bestmove, sf exit code...) |
+| morue_returncode / sf_returncode | engine process exit codes |
 
 ## loss_bench.json
-`rows` (CSV columns plus sf_pv), `aggregates` (per-depth move-agreement
+`rows` (CSV columns plus sf_pv/sf_stderr_tail/morue_stderr_tail), `aggregates` (per-depth move-agreement
 rate, mean/mean-abs score diff, determinism rates, capped-row counts;
 static-eval MAE/mean diff over comparable positions), `metadata` (date,
 engine paths + sha256, SF id name, depths, cap, load averages, FEN file).
@@ -351,29 +367,32 @@ CSV_COLS = ["fen", "side_to_move", "in_check", "depth_requested",
             "morue_wall_s", "morue_capped", "morue_deterministic", "morue_error",
             "morue_returncode",
             "sf_move", "sf_score_cp", "sf_nodes", "sf_achieved_depth",
-            "sf_wall_s", "sf_capped", "sf_deterministic",
+            "sf_wall_s", "sf_capped", "sf_deterministic", "sf_error", "sf_returncode",
             "move_agree", "score_diff_cp",
             "morue_static_cp", "sf_static_cp", "static_diff_cp"]
 
 
 def write_outputs(out_dir, rows, depths, metadata):
-    """Checkpoint writer: called after every FEN so partial results survive."""
+    """Checkpoint writer: called after every FEN so partial results survive.
+    All writes atomic (temp file + os.replace, e8_common)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     agg = compute_aggregates(rows, depths)
-    with open(out_dir / "loss_bench.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=CSV_COLS, extrasaction="ignore")
-        w.writeheader()
-        for r in rows:
-            if not r.get("terminal"):
-                w.writerow(r)
-    with open(out_dir / "loss_bench.json", "w") as f:
-        json.dump({"metadata": metadata, "aggregates": agg, "rows": rows}, f, indent=1)
+    import io
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=CSV_COLS, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        if not r.get("terminal"):
+            w.writerow(r)
+    e8_common.atomic_write_text(out_dir / "loss_bench.csv", buf.getvalue())
+    e8_common.atomic_write_json(out_dir / "loss_bench.json",
+                                {"metadata": metadata, "aggregates": agg, "rows": rows})
     write_readme(out_dir)
     return agg
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--fens", default="analysis/critical_fens.txt")
     ap.add_argument("--depths", default="4,6,8")
@@ -382,10 +401,12 @@ def main():
     ap.add_argument("--sf", default=DEFAULT_SF)
     ap.add_argument("--cap", type=float, default=300.0,
                     help="wall-clock safety cap per search (s); flagged per row")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     fens = [l.strip() for l in open(args.fens) if l.strip()]
     fens = [f if len(f.split()) == 6 else f + " 0 1" for f in fens]
+    if not fens:
+        raise ToolError(f"loss_bench: no FENs loaded from {args.fens} — refusing empty run")
     depths = [int(d) for d in args.depths.split(",")]
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -395,6 +416,8 @@ def main():
 
     morue_static = morue_static_batch(args.morue, fens)
     sf_static = sf_static_batch(args.sf, fens)
+    e8_common.validate_batch_lengths("loss_bench morue static", len(fens), len(morue_static))
+    e8_common.validate_batch_lengths("loss_bench sf static", len(fens), len(sf_static))
 
     metadata = {
         "date_utc": datetime.now(timezone.utc).isoformat(),
@@ -404,6 +427,9 @@ def main():
         "sf_threads": 1, "sf_hash_mb": 16, "fresh_process_per_search": True,
         "load_avg_start": list(os.getloadavg()),
         "fens_file": args.fens, "n_fens": len(fens),
+        "morue_static_errors": list(getattr(morue_static, "errors", [])),
+        "sf_static_in_check": list(getattr(sf_static, "in_check", [])),
+        "sf_static_errors": list(getattr(sf_static, "errors", [])),
         "complete": False,
     }
 

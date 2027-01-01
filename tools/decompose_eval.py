@@ -141,19 +141,58 @@ def decompose(board):
             "white_bishops": wb, "black_bishops": bb}
 
 
-def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "--file":
-        fens = [l.strip() for l in open(sys.argv[2]) if l.strip()]
+def main(argv=None):
+    """Returns exit code: 0 = replica matches binary on all rows,
+    1 = drift (replica != binary on >=1 row), 2 = ERROR/unparseable rows
+    (mapped cleanly, not crashed on). Batch length mismatch raises ToolError
+    loudly. subprocess.run goes through e8_common.run_checked (timeout +
+    returncode + stderr validation; defensive getattr for stubbed results)."""
+    import argparse
+    import e8_common
+    from e8_common import ToolError
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("fens", nargs="*")
+    ap.add_argument("--file")
+    ap.add_argument("--morue", default=e8_common.DEFAULT_MORUE)
+    args = ap.parse_args(argv)
+    if args.file:
+        fens = [l.strip() for l in open(args.file) if l.strip()]
     else:
-        fens = sys.argv[1:]
-    # verify against binary
-    out = subprocess.run(["/Users/thibaut/ws/morue-main-ref/moruesec", "--eval"],
-                         input="\n".join(fens) + "\n", capture_output=True, text=True).stdout
-    binary = [int(l) for l in out.splitlines() if l.strip()]
+        fens = args.fens
+    if not fens:
+        raise ToolError("decompose_eval: no FENs given")
+    # verify against binary (validated batch)
+    res = e8_common.run_checked([args.morue, "--eval"],
+                                input_text="\n".join(fens) + "\n",
+                                timeout=120.0, name="moruesec --eval")
+    lines = [l.strip() for l in res.stdout.splitlines() if l.strip()]
+    e8_common.validate_batch_lengths("decompose_eval morue --eval", len(fens), len(lines))
+    binary = []
+    error_fens = []
+    for fen, line in zip(fens, lines):
+        if line == "ERROR":
+            binary.append(None)
+            error_fens.append(fen)
+            print(f"ERROR row (binary eval failed) for FEN: {fen}")
+        else:
+            try:
+                binary.append(int(line))
+            except ValueError:
+                binary.append(None)
+                error_fens.append(fen)
+                print(f"UNPARSEABLE row {line!r} for FEN: {fen}")
+    n_drift = 0
     for fen, bval in zip(fens, binary):
         board = chess.Board(fen)
         d = decompose(board)
-        ok = "OK" if d["total"] == bval else f"MISMATCH binary={bval}"
+        if bval is None:
+            ok = "SKIPPED (binary ERROR row)"
+        elif d["total"] == bval:
+            ok = "OK"
+        else:
+            ok = f"MISMATCH binary={bval}"
+            n_drift += 1
         print(f"FEN: {fen}")
         print(f"  phase={d['phase']} material={d['material']} pst={d['pst']} "
               f"bishop_pair={d['bishop_pair']} TOTAL={d['total']} ({ok})")
@@ -165,7 +204,13 @@ def main():
               f"black {chess.square_name(bk) if bk is not None else '-'} "
               f"castling_rights={bool(board.castling_rights)}")
         print()
+    print(f"decompose_eval: {len(fens)} FENs, drift={n_drift}, error_rows={len(error_fens)}")
+    if n_drift:
+        return 1
+    if error_fens:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -15,8 +15,11 @@ Outputs analysis.json, critical_fens.txt, loss_positions.fen
 """
 import argparse
 import json
+import os
 import re
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,8 +27,11 @@ import chess
 import chess.engine
 import chess.pgn
 
-MORUE = "/Users/thibaut/ws/morue-main-ref/moruesec"
-SF = "/opt/homebrew/opt/stockfish/bin/stockfish"
+import e8_common
+from e8_common import ToolError
+
+MORUE = e8_common.DEFAULT_MORUE
+SF = e8_common.DEFAULT_SF
 MATE_CP = 100000
 
 
@@ -39,48 +45,77 @@ def score_cp(pov_score, color):
 
 
 def morue_static_batch(fens):
-    """Static eval (centipawns, White perspective) for many FENs in one batch."""
-    inp = "\n".join(fens) + "\n"
-    out = subprocess.run([MORUE, "--eval"], input=inp, capture_output=True, text=True).stdout
-    scores = []
-    for line in out.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        scores.append(None if line == "ERROR" else int(line))
-    return scores
+    """Static eval (centipawns, White perspective) for many FENs in one batch.
+    Validated via e8_common: length check loud, ERROR rows mapped cleanly,
+    subprocess timeout/returncode/stderr validated."""
+    return e8_common.morue_static_batch(MORUE, fens)
 
 
 class SFStatic:
-    """Persistent Stockfish subprocess for `eval` static evaluations."""
+    """Persistent Stockfish subprocess for `eval` static evaluations.
+    Hardened: own process group (registered for parent-kill cleanup), stderr
+    captured to a temp file, SIGALRM watchdog around each eval read loop,
+    failed evals tracked in .errors with a loud warning, returncode/stderr
+    validated on close."""
 
-    def __init__(self, path=SF):
-        self.proc = subprocess.Popen([path], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, text=True, bufsize=1)
+    def __init__(self, path=SF, timeout=30.0):
+        self.path = path
+        self.timeout = timeout
+        self.errors = []
+        self._err = tempfile.NamedTemporaryFile(mode="w+", prefix="sfstatic_stderr_",
+                                                delete=False)
+        self.proc = e8_common.spawn_managed([path], stderr=self._err, bufsize=1)
         self.proc.stdout.readline()  # banner
 
+    def _kill(self):
+        e8_common._kill_group(self.proc)
+
     def eval(self, fen):
-        self.proc.stdin.write(f"position fen {fen}\neval\n")
-        self.proc.stdin.flush()
-        final = None
-        while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                break
-            m = re.search(r"Final evaluation\s+([+-]?[0-9.]+)", line)
-            if m:
-                final = float(m.group(1))
-            if final is not None and line.strip() == "":
-                break
+        with e8_common.watchdog(self.timeout, on_timeout=self._kill):
+            self.proc.stdin.write(f"position fen {fen}\neval\n")
+            self.proc.stdin.flush()
+            final = None
+            while True:
+                line = self.proc.stdout.readline()
+                if not line:
+                    break
+                m = re.search(r"Final evaluation\s+([+-]?[0-9.]+)", line)
+                if m:
+                    final = float(m.group(1))
+                if final is not None and line.strip() == "":
+                    break
+        if final is None:
+            self.errors.append(fen)
+            print(f"WARNING: SFStatic: no Final evaluation line for FEN: {fen}",
+                  file=sys.stderr)
         return None if final is None else int(round(final * 100))  # cp, white perspective
 
     def close(self):
+        """Quit with timeout, then validate returncode + stderr. Returns
+        {'returncode': int|None, 'stderr_tail': str, 'n_errors': int}."""
+        info = {"returncode": None, "stderr_tail": "", "n_errors": len(self.errors)}
         try:
             self.proc.stdin.write("quit\n")
             self.proc.stdin.flush()
             self.proc.wait(timeout=5)
         except Exception:
-            self.proc.kill()
+            self._kill()
+        try:
+            self._err.flush()
+            self._err.seek(0)
+            info["stderr_tail"] = self._err.read()[-500:]
+        except Exception:
+            pass
+        info["returncode"] = self.proc.returncode
+        try:
+            self._err.close()
+            os.unlink(self._err.name)
+        except Exception:
+            pass
+        if self.errors:
+            print(f"WARNING: SFStatic recorded {len(self.errors)} failed evals",
+                  file=sys.stderr)
+        return info
 
 
 def material_signature(board):
@@ -100,6 +135,21 @@ def material_signature(board):
 def piece_value(p):
     return {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
             chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}[p.piece_type]
+
+
+def material_captured_by_move(board, move_uci):
+    """Material (cp, both sides, morue values) REMOVED FROM THE BOARD by this
+    move — i.e. material CAPTURED by the side making the move.
+
+    Renamed from the old misleading key 'material_lost_immediately': this
+    measures morue's OWN captures on the critical move, NOT material morue
+    loses (make_report.compute's material_lost_in_exchange measures the
+    2-ply exchange loss correctly)."""
+    b = board.copy()
+    before = sum(piece_value(p) for p in b.piece_map().values())
+    b.push(chess.Move.from_uci(move_uci))
+    after = sum(piece_value(p) for p in b.piece_map().values())
+    return before - after
 
 
 def analyze_game(pgn_path, morue_white, sf_engine, scan_depth, confirm_depth,
@@ -172,14 +222,18 @@ def analyze_game(pgn_path, morue_white, sf_engine, scan_depth, confirm_depth,
     return critical, max_swing_entry, max_swing, entries
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--games", default="games")
     ap.add_argument("--out", default="analysis")
     ap.add_argument("--scan-depth", type=int, default=12)
     ap.add_argument("--confirm-depth", type=int, default=16)
     ap.add_argument("--swing", type=int, default=100)
-    args = ap.parse_args()
+    ap.add_argument("--morue", default=e8_common.DEFAULT_MORUE)
+    ap.add_argument("--sf", default=e8_common.DEFAULT_SF)
+    args = ap.parse_args(argv)
+    global MORUE, SF
+    MORUE, SF = args.morue, args.sf
 
     games_dir = Path(args.games)
     out_dir = Path(args.out)
@@ -188,9 +242,9 @@ def main():
     losses = [r for r in results if r.get("morue_result") == "loss"]
     print(f"{len(results)} games, {len(losses)} morue losses", flush=True)
 
-    sf = chess.engine.SimpleEngine.popen_uci(SF)
-    sf.configure({"Threads": 1, "Hash": 32})
-    sf_static = SFStatic()
+    sf = e8_common.UCIEngine(SF, name="sf", timeout=30)
+    sf.configure({"Threads": 1, "Hash": 32})  # kills engine on failure
+    sf_static = SFStatic(SF)
 
     all_critical_fens = []
     loss_position_fens = []
@@ -225,10 +279,6 @@ def main():
             morue_static = morue_static_batch([fen])[0]
             sf_static_v = sf_static.eval(fen)
             wall = mt.get(crit["ply"])
-            b2 = chess.Board(fen)
-            mat_before = sum(piece_value(p) for p in b2.piece_map().values())
-            b2.push(chess.Move.from_uci(crit["morue_move"]))
-            mat_after = sum(piece_value(p) for p in b2.piece_map().values())
             rep["critical"] = {
                 "ply": crit["ply"], "fen": fen, "san": crit["san"],
                 "morue_move": crit["morue_move"], "sf_best": crit["sf_best"],
@@ -240,7 +290,7 @@ def main():
                     if morue_static is not None and sf_static_v is not None else None,
                 "pieces": pieces, "non_pawn_material": npm, "queens": queens,
                 "morue_wall_s": wall,
-                "material_lost_immediately": mat_before - mat_after,
+                "material_captured_by_morue_move_cp": material_captured_by_move(b, crit["morue_move"]),
             }
             all_critical_fens.append(fen)
         reports.append(rep)
@@ -250,20 +300,18 @@ def main():
               f"swing={c['swing_cp'] if c else max_swing}cp "
               f"static_diff={c['static_diff_cp'] if c else '-'} "
               f"({time.time()-t0:.1f}s)", flush=True)
-        with open(out_dir / "analysis.json", "w") as f:
-            json.dump(reports, f, indent=1)
+        e8_common.atomic_write_json(out_dir / "analysis.json", reports)  # checkpoint
 
-    sf.quit()
-    sf_static.close()
+    sf_cleanup = sf.close()  # validates returncode + stderr
+    sf_static_cleanup = sf_static.close()
+    print(f"engine cleanup: sf={sf_cleanup} sf_static={sf_static_cleanup}", flush=True)
 
     seen = set()
     crit_unique = [f for f in all_critical_fens if not (f in seen or seen.add(f))]
     seen2 = set()
     loss_unique = [f for f in loss_position_fens if not (f in seen2 or seen2.add(f))]
-    with open(out_dir / "critical_fens.txt", "w") as f:
-        f.write("\n".join(crit_unique) + "\n")
-    with open(out_dir / "loss_positions.fen", "w") as f:
-        f.write("\n".join(loss_unique) + "\n")
+    e8_common.atomic_write_text(out_dir / "critical_fens.txt", "\n".join(crit_unique) + "\n")
+    e8_common.atomic_write_text(out_dir / "loss_positions.fen", "\n".join(loss_unique) + "\n")
     print(f"critical FENs: {len(crit_unique)}, loss positions: {len(loss_unique)}")
 
 

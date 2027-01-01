@@ -1,0 +1,107 @@
+===RESULTS===
+{
+ "A_search_raw": {
+  "normal": {
+   "move": "g1h3",
+   "score_cp": 12,
+   "nodes": 1000,
+   "achieved_depth": 8,
+   "capped": false,
+   "error": null,
+   "returncode": 0,
+   "stderr_tail": ""
+  },
+  "exit": {
+   "move": null,
+   "score_cp": null,
+   "nodes": null,
+   "achieved_depth": null,
+   "capped": false,
+   "error": "exited_without_bestmove",
+   "returncode": 3,
+   "stderr_tail": "stub dying without bestmove\n"
+  },
+  "malformed": {
+   "move": null,
+   "score_cp": 7,
+   "nodes": 123,
+   "achieved_depth": 8,
+   "capped": false,
+   "error": "null_bestmove_on_nonterminal",
+   "returncode": 0,
+   "stderr_tail": ""
+  }
+ },
+ "E_schema": {
+  "csv_header": "fen,side_to_move,in_check,depth_requested,morue_move,morue_score_cp,morue_nodes,morue_achieved_depth,morue_wall_s,morue_capped,morue_deterministic,morue_error,morue_returncode,sf_move,sf_score_cp,sf_nodes,sf_achieved_dep",
+  "json_keys": [
+   "aggregates",
+   "metadata",
+   "rows"
+  ],
+  "readme_written": true,
+  "agg_keys": [
+   "capped_rows",
+   "mean_abs_score_diff_cp",
+   "mean_score_diff_cp",
+   "morue_deterministic_rate",
+   "move_agree_rate",
+   "n",
+   "sf_deterministic_rate"
+  ]
+ },
+ "B_eval_compare": {
+  "EXCEPTION": "ToolError: eval_compare morue batch: batch output length 7 != input length 10 \u2014 refusing to continue (silent truncation or duplicat"
+ },
+ "C_play_game": {
+  "plycap": {
+   "result": "*",
+   "morue_result": "adjudicated",
+   "plies": 6,
+   "keys": [
+    "adjudicated",
+    "avg_load",
+    "engine_cleanup",
+    "fen",
+    "game_idx",
+    "max_load",
+    "morue_result",
+    "morue_white",
+    "move_times",
+    "pgn",
+    "plies",
+    "result",
+    "sf_elo",
+    "slow_moves",
+    "suite",
+    "termination"
+   ],
+   "pgn_written": true
+  },
+  "engine_error": {
+   "error": "EngineTerminatedError: engine process died unexpectedly (exit code: 3)",
+   "keys": [
+    "adjudicated",
+    "avg_load",
+    "engine_cleanup",
+    "error",
+    "fen",
+    "game_idx",
+    "max_load",
+    "morue_result",
+    "morue_white",
+    "move_times",
+    "pgn",
+    "plies",
+    "result",
+    "sf_elo",
+    "slow_moves",
+    "suite",
+    "termination"
+   ]
+  }
+ },
+ "D_decompose": {
+  "EXCEPTION": "ToolError: decompose_eval morue --eval: batch output length 2 != input length 3 \u2014 refusing to continue (silent truncation or duplic"
+ }
+}
