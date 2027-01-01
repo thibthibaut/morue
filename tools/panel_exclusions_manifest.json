@@ -1,0 +1,33 @@
+{
+  "artifact": "tools/panel_exclusions.fen",
+  "artifact_sha256": "da383f5dc4d8397ee8e3f3c14b958b34b955d1530e68b7cfa78692454214b526",
+  "keys": 47020,
+  "sort_order": "codepoint (C-locale byte order for ASCII)",
+  "line_ending": "LF",
+  "pinned": true,
+  "pinned_note": "tools/panel_exclusions.fen is the canonical pinned artifact: an exact byte copy of the verified /tmp/morue-panel-exclusions-v3.fen. Regeneration against the live worktrees is informational only, because those worktrees move; the pinned file is the reproducible reference.",
+  "base_v1": {
+    "path": "/tmp/morue-panel-exclusions.fen",
+    "sha256": "8ec76c6221bd89a6bc8031f1199ae29b45e016cc3c9c6022748ce1c8474cfca1",
+    "keys": 46787
+  },
+  "added_beyond_v1": 233,
+  "missing_v1": 0,
+  "v1_subset_verified": true,
+  "harvested_unique": 242,
+  "harvested_already_in_v1": 9,
+  "aggregate_controls": {
+    "heldout_overlap": 0,
+    "self": 47020,
+    "dev": 46553,
+    "measured_by": "master",
+    "note": "Master-measured aggregate counts supplied for this PR. This tooling accessed no sealed rows beyond these aggregate counts."
+  },
+  "generator": {
+    "name": "tools/make_panel_exclusions.py",
+    "version": "1.1.0",
+    "rules_version": "panel-exclusions-v3-rules-1"
+  },
+  "provenance_doc": "PANEL_EXCLUSION_SOURCES.md",
+  "scope": "tooling/data only - NO PANEL RUN"
+}
