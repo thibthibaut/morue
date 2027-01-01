@@ -2,7 +2,7 @@
 
 **Companion to `experiments/scout3.md`.** Three highest-value, non-duplicative cards prioritized for king danger (gap a) and rook activity (gap b) from `ANALYSIS.md`, plus one conversion card (gap c). Each card specifies a mailbox/offset-board algorithm, fixed-size stack storage bounds, symmetry argument, failure modes, and a pre-registered target.
 
-**License & evidence hygiene:** Source repos include no-license projects (zathras, Sirius — no LICENSE file, all-rights-reserved) and MIT-licensed projects (rookie-chess-engine). All formulas below are **math paraphrases with attribution** — no source code is reproduced or ported. All numeric parameters are **published foreign-scale / self-reported values — pre-registered pins only; re-derive or re-tune against morue's own panel before use**. The mailbox algorithms are original pseudocode written for morue's board representation, not translations of external source.
+**License & evidence hygiene:** Source repos include no-license projects (zathras, Sirius — no LICENSE file, all-rights-reserved), GPL-licensed projects (Inanis), and MIT-licensed projects (rookie-chess-engine). All formulas below are **math paraphrases with attribution** — external source is paraphrased, not reproduced verbatim. All numeric parameters are **published foreign-scale / self-reported values — pre-registered pins only; re-derive or re-tune against morue's own panel before use**. The mailbox algorithms are original pseudocode written for morue's board representation, not translations of external source.
 
 **Morue board representation (verified from `src/board/mod.rs` + `src/eval.rs`):**
 - `pieces: [Option<Piece>; 64]`, square index `s = rank*8 + file`, a1=0, h1=7, a8=56, h8=63
@@ -333,7 +333,7 @@ All constants (C₁=8000, C₂=500, C₃=100, C₄=74, threshold=105) are **auth
 
 **Failure modes:**
 1. **Incentivizes trading into drawn endgames** — e.g., trading into K+B vs K. Guard: apply trade-down bonus *before* E5-b's drawish scales so the scale zeroes it out. Or exclude pawnless signatures explicitly.
-2. **Threshold/cap re-derivation** — the author's 105 cp threshold and 74 cp cap are chosen for the author's material scale. morue uses P100/N320/B330/R500/Q900 (same nominal values as zathras). Start with the author's constants as pre-registered pins; re-derive via morue's own tuning harness before trusting them.
+2. **Threshold/cap re-derivation** — the author's 105 cp threshold and 74 cp cap are chosen for the author's material scale. Start with the author's constants as pre-registered pins; re-derive via morue's own tuning harness before trusting them.
 3. **Conflict with RIP `endgame_scale_drawish=4%`** — RIP scales *down* when ahead with no pawns by ≤minor; Eden scales *up* the bonus for trading down. Opposite directions for pawnless endgames. Test independently; do not combine without evidence.
 4. **`isEndgame` gate definition** — zathras uses per-side piece-count thresholds. The `phase < KING_TAPER_CAP` proxy (total non-pawn material < 2400) is simpler but may activate too early/late. Measure the activation rate on dev sample.
 5. **Partially covered by ICCA scout #4** — the *concept* (trade when ahead) was mentioned via Chess 4.5 hashing. This continuous formulation is mechanistically distinct but addresses the same chess principle. Flag in experiment log.
@@ -357,4 +357,4 @@ All constants (C₁=8000, C₂=500, C₃=100, C₄=74, threshold=105) are **auth
 
 ---
 
-*Documentation only. No engine source modified. All formulas are math paraphrases with attribution — no source code is reproduced or ported from external projects (some of which are no-license/all-rights-reserved). Mailbox algorithms are original pseudocode for morue's board representation. All numeric parameters are published foreign-scale / self-reported values — re-derive or re-tune before use.*
+*Documentation only. No engine source modified. All formulas are math paraphrases with attribution — external source is paraphrased, not reproduced verbatim, from external projects (some no-license/all-rights-reserved, some GPL/MIT). Mailbox algorithms are original pseudocode for morue's board representation. All numeric parameters are published foreign-scale / self-reported values — re-derive or re-tune before use.*

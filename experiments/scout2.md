@@ -13,7 +13,7 @@ The richest vein this round was **reading the actual eval source and published p
 
 **Top-5 novel ideas** (full top-10 in §3):
 
-1. **Threat matrix (attacker-type × victim-type)** — count how many enemy pieces of each type are attacked by each of your piece types, multiply by a published 8-entry parameter table. Voraxis published values: pawn→minor +42mg/+9eg, minor→rook +33/+14, hanging +22/+16, safe-pawn-push +9/+4. Cheap on mailbox (attacked-square occupant check). Targets the decisive bucket (MAE ≈ 405).
+1. **Threat matrix (attacker-type × victim-type)** — count how many enemy pieces of each type are attacked by each of your piece types, multiply by a published 8-entry parameter table. Voraxis published values: pawn→minor +42mg/+9eg, minor→rook +33/+14, hanging +22/+16, safe-pawn-push +9/+4. Cheap on mailbox (attacked-square occupant check). Targets the decisive bucket (|label|≥300 slice, MAE ≈ 405 — not the canonical panel metric).
 2. **Safe-check king safety** — count squares from which each enemy piece type could give *safe* check (check square not attacked by defender, not adjacent to defender king). Inanis published: queen safe checks mg {−110,−104,−81,−39,+34,+82,+131,+202} by count. Voraxis/RIP independently converged on the same term. Cheap: precomputed attack tables + one safety filter.
 3. **Blocked/blockaded passed-pawn penalty** — a passer whose stop square is occupied or enemy-controlled loses most (or all) of its bonus; Voraxis published the EG blockaded table *negative* {0,3,−4,−7,−11,−5,−26,0}. E5-a failed partly because it paid full rank bonus to blocked passers; this is the missing negative term.
 4. **Pawn-ending scale-UP (the opposite of drawish scaling)** — Rust-In-Pieces published `endgame_scale_pawn_ending = 182%` (self-reported): pure pawn endings are *more* decisive than material suggests, so scale the score *up*, not toward zero. Every prior drawish-scale effort (E5-b, ICCA idea #2) scaled down; nobody scales up. One multiply, gated on material signature.
@@ -91,7 +91,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
    MinimalChessEngine's attack-target table (per attacked square, by occupant): pawn→enemyK +89, pawn→enemyN +28, pawn→enemyB +36, bishop→enemyK +67, queen→enemyK +75, king→enemyQ **−99** (king attacking queen = king exposed).
 4. **Complexity on 64-array:** **Low–Medium.** For each piece, iterate its attack squares (reuse move-gen deltas; knights/kings are fixed-offset, sliders are ray walks). At each attacked square, read the occupant from the array — O(1). No bitboards needed. The pawn-attack and knight-attack subsets are the cheapest entry point.
-5. **How to measure:** `static_mae_dev` on the **decisive bucket** (|label|≥300, current MAE ≈ 405) — tactical awareness should show up there first. `static_mae_heldout` spot-check. `search_mae_200ms`. Pre-register small bars (E1/E2 lesson: single terms move metrics 0.1–0.7%); batch the 8 threat types as one experiment with per-type sub-metrics via an eval-trace breakdown.
+5. **How to measure:** `static_mae_dev` on the **decisive bucket** (explicit |label|≥300 slice, current MAE ≈ 405 — this is a subset slice, not the canonical panel metric) — tactical awareness should show up there first. `static_mae_heldout` spot-check. `search_mae_200ms`. Pre-register small bars (E1/E2 lesson: single terms move metrics 0.1–0.7%); batch the 8 threat types as one experiment with per-type sub-metrics via an eval-trace breakdown.
 
 ---
 
@@ -99,7 +99,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 1. **What:** For each enemy piece type, count the squares from which it could give **safe check** to your king: the check-giving square is (a) a square the piece attacks that is also a check square (knight attacks to king square, bishop/rook/queen rays to king square), (b) **not** attacked by any defending piece, (c) **not** adjacent to the defending king (so the king can't just capture). Feed counts into a per-type table. Three independent engines (Inanis, Voraxis, Rust-In-Pieces) converged on this term — strong signal it's real knowledge, not noise.
 2. **Sources:**
-   - Inanis `src/evaluation/safety.rs` (`get_safety_data`: `knight_safe_checks = (knight_moves_bb & our_aux.knight_threats) & !threats & !king_moves_bb`):
+   - Inanis `src/evaluation/safety.rs` (`get_safety_data` — computes safe-check counts by intersecting each piece type's check squares with squares not attacked by the defender and not adjacent to the defender's king; GPL-licensed, paraphrased here):
      https://github.com/Tearth/Inanis/blob/master/src/evaluation/safety.rs
    - Voraxis `src/evaluate.cpp` (`kSafeChecks` computation + `KING_SAFE_CHECK_WEIGHT[4]={7,5,8,8}`):
      https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/evaluate.cpp
@@ -207,7 +207,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 1. **What:** E2-a merged a flat +40 bishop pair bonus. rusty-rival scales it by how few pawns remain: `bishop_pair_bonus = VALUE_BISHOP_PAIR + (8 − pawn_count) × VALUE_BISHOP_PAIR_FEWER_PAWNS_BONUS`. Rationale (Kaufman): the bishop pair's value comes from open diagonals; fewer pawns → more open board → pair is worth more. This is a cheap continuous refinement of an already-merged term.
 2. **Source:** rusty-rival `src/evaluate.rs` (`bishop_pair_bonus`) + `src/engine_constants.rs` (`VALUE_BISHOP_PAIR=5`, `VALUE_BISHOP_PAIR_FEWER_PAWNS_BONUS=4`):
    https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** base +5, plus +4 per missing pawn (rusty-rival values are in their internal scale where pawn≈175; normalize: roughly +30 base + ~20 per missing pawn in morue's centipawn scale — **re-derive from morue's own measurement panel**, don't copy raw). ProtyV2's published bishop pair values: mg=13, eg=120 — the *endgame* value is ~10× the middlegame value, consistent with the fewer-pawns mechanism.
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** base +5, plus +4 per missing pawn (rusty-rival values are in their internal scale where pawn≈175 — **re-derive from morue's own measurement panel; do not normalize or copy raw**). ProtyV2's published bishop pair values: mg=13, eg=120 — the *endgame* value is ~10× the middlegame value, consistent with the fewer-pawns mechanism.
 4. **Complexity on 64-array:** **Low.** Already count bishops (E2-a); add a pawn count (already computed for `game_phase`). One multiply-add.
 5. **How to measure:** `static_mae_dev` full + per-bucket. The change is a refinement of an existing term — expect small effect (0.1–0.3%). The interesting signal is the **mg/eg split**: ProtyV2's published eg=120 vs mg=13 suggests morue's flat +40 may be mispriced in *both* phases. Consider a tapered bishop pair (mg/eg split) as the experiment variable rather than the pawn-count scaling — simpler, same direction.
 
