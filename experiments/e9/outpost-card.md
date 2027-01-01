@@ -5,18 +5,25 @@
 > Docs-only pre-registration card. **No implementation exists. No engine was
 > built or run. No screen (static MAE, search MAE, bench, match) was executed
 > for this card.** Branch base (unchanged):
-> `eca4137aa576d8a9bb1de92922dc362958374d13`. origin/main has since advanced to
-> `79f1364` (PRs #11/#26/#27/#28/#33 merged). `src/` — including
-> `src/eval.rs` — is **byte-identical** between
-> `455b641ba2c7c92fc78bc93cbe160f510e603dc6` and current origin/main
-> (verified by `git diff`: empty for `src/`), and `FRESH_HOLDOUT_PROTOCOL.md`,
-> `PANEL_EXCLUSION_SOURCES.md`, `ANALYSIS.md`, `tools/static_mae.py`,
-> `tools/sample_fresh_holdout.py`, `tools/panel_exclusions.fen`,
-> `experiments/e4/`, `experiments/icca-scout.md` are unchanged between those
-> SHAs (only `METRICS.md` +18 lines, paper/report tooling, `experiments/e10/`
-> changed). The main-reference pin `455b641…` is therefore **deliberately
-> retained as eval-identical** (same `src/` ⇒ same engine); citations below
-> are pinned @ `455b641…`. **Single strict
+> `eca4137aa576d8a9bb1de92922dc362958374d13`. **Date-stamped verification
+> (2027-01-01) at main `233dff9c12b31237b0028033fb9939671f1f7973`:** the
+> main-reference pin `455b641ba2c7c92fc78bc93cbe160f510e603dc6` is
+> **deliberately retained as eval-identical** — git blob comparison at that
+> main SHA shows **zero changes under `src/`** (including `src/eval.rs`), so
+> the pin builds the same engine. Exact identity claims (blob-identical to
+> the pin at main `233dff9…`, verified 2027-01-01): `src/` (whole tree),
+> `FRESH_HOLDOUT_PROTOCOL.md`, `PANEL_EXCLUSION_SOURCES.md`, `ANALYSIS.md`,
+> `BASELINE_E8.md`, `tools/static_mae.py`, `tools/sample_fresh_holdout.py`,
+> `tools/fastgate.sh`, `tools/match.py`, `tools/search_eval.py`,
+> `tools/endgame_suite.fen`, `tools/panel_exclusions.fen`,
+> `tools/panel_exclusions_manifest.json`, `experiments/e4/e4-research-eval.md`,
+> `experiments/e4/e4-research-search.md`, `experiments/icca-scout.md`.
+> Every path changed between the pin and main `233dff9…` is a
+> docs/report/tooling/ledger file (no `src/` change). `METRICS.md` is the one
+> cited file that differs — additively only (an appended paper-figure
+> section); its cited metric-1/metric-3 rows are verbatim-identical at main
+> `233dff9…` (verified 2027-01-01). Citations below are pinned @ `455b641…`.
+> **Single strict
 > admission rule (review R2): NO engine evaluation of any kind — including the
 > §6a dev fast loop — may occur before BOTH (a) master approval of this card
 > AND (b) a fresh-panel amendment pinning the exact card head SHA and the
@@ -28,8 +35,10 @@
 > screen. Correction history: `abd9fc232e5034710d853cc258fb57af64342458`
 > initial card · `41ffb2b30f406052b698f70216603b3eaf27179b` V3-manifest
 > wording · `33ebdac8de25daa163c39445b987bae64e2b5132` outpost-review NO-GO
-> corrections R1–R6 + PENDING V4 · this commit: outpost-review round2
-> RC1–RC6.
+> corrections R1–R6 + PENDING V4 · `53b6ba285cfff7e9b36394803b1f2c2033818469`
+> outpost-review round2 RC1–RC6 · this commit: re-review GO minor
+> corrections (§5 REJECT/PARK vocabulary, date-stamped main verification,
+> exact identity claims).
 
 ---
 
@@ -47,8 +56,8 @@ bolted-on exclusion, does the dead-draw work — the lesson of E5-c and E7-T3).
 
 Target file (specification only): `src/eval.rs` @ branch base
 `eca4137aa576d8a9bb1de92922dc362958374d13` — 231 lines, `BasicEval`;
-verified unchanged on origin/main through `79f1364` (git diff empty for
-`src/`), return expression at line 41. **No code exists** (NO CODE status);
+verified blob-identical to the eval pin at main `233dff9…` on 2027-01-01
+(zero `src/` changes, git blob comparison), return expression at line 41. **No code exists** (NO CODE status);
 everything below is what an implementation *would* change, and §6 describes
 the post-approval procedure only (R6/RC5).
 
@@ -188,8 +197,9 @@ Outpost-slice target: **−3%+** static MAE vs the main-reference binary
 (E8 card pattern). Equal and endgame buckets expected neutral; the term is
 MG-weighted by construction (advanced band + support pawn). Strength effect:
 small positive or neutral via better knight placement in middlegames; the
-fixed-depth A/B (§6) decides. If the slice does not move ≥3%, the card is
-falsified cheaply (§7).
+fixed-depth A/B (§6) decides. If the slice improvement is < 3%, §7 applies
+with its own vocabulary: 0 ≤ improvement < 3% ⇒ inconclusive zone ⇒ **PARK**
+(not automatic falsification); improvement < 0 ⇒ **REJECT**.
 
 ## 6. Validation design
 
@@ -342,8 +352,8 @@ day (A/B perspective rule), not hardcoded from older commits.
      `41ffb2b…`, `33ebdac…`, current head pinned in the PR body and
      comments); and (ii) the **pinned fresh-panel main-reference SHA**:
      `455b641ba2c7c92fc78bc93cbe160f510e603dc6` — **deliberately retained
-     as eval-identical to current origin/main @ `79f1364`** (`src/`
-     unchanged between the two SHAs, verified by git diff; see banner).
+     as eval-identical** — verified 2027-01-01 at main `233dff9…`: zero
+     `src/` changes vs the pin (git blob comparison; see banner).
      No variant admitted. No engine evaluation of any kind before both
      pins exist.
 4. **Slow loop**: winrate gate vs SF19 (`tools/match.py`, book-exit paired
@@ -419,7 +429,7 @@ a mailbox board), all rook/pawn/king-safety terms (closed lines / E8 cards).
 | lean code | ~20-line helper + 2 constants + 1 call-site expression |
 | minimal dynamic allocation | **zero** allocation in `evaluate()`; no `attackers_to`, no Vec, no ray walks |
 | consistent MAE + strength metrics | canonical panel: static MAE (fast loop) + fixed-depth A/B + search MAE + slow-loop winrate (all outside/after the loop), same buckets as METRICS.md |
-| pre-registration | this card is the pre-registration: pin, detector, cohort, slice, bands, decision rules fixed before any build; **single strict admission rule (R2): master approval + fresh-panel amendment BEFORE ANY engine evaluation, including the dev fast loop**, pinning the exact card head SHA and the main-reference SHA `455b641ba2c7c92fc78bc93cbe160f510e603dc6` (deliberately retained as eval-identical to current origin/main @ `79f1364`; `src/` unchanged) |
+| pre-registration | this card is the pre-registration: pin, detector, cohort, slice, bands, decision rules fixed before any build; **single strict admission rule (R2): master approval + fresh-panel amendment BEFORE ANY engine evaluation, including the dev fast loop**, pinning the exact card head SHA and the main-reference SHA `455b641ba2c7c92fc78bc93cbe160f510e603dc6` (deliberately retained as eval-identical; verified 2027-01-01 at main `233dff9…`, zero `src/` changes vs the pin) |
 | dead-draw inflation guard | detector precondition audited against explicit constructed FENs (§4 rows 1–11, RC1-corrected: reviewer-tablebase-verified Troitzky draw rows 5–6 with defender pawn beyond the line, KBvKN row 7, win rows 9/11 labeled as win pins) + per-row probe sources recorded (local Syzygy WDL probes rows 1–4/7/8/10/11; reviewer probe rows 5–6, not locally re-probed; enumeration + KQvKR line probe row 9) + FIDE-dead (Art. 5.6) vs theoretical-draw precision + cohort diff==0 test (rows 1–8, 10) + equal-bucket +2% band; detector does NOT explain game 11's Nd5 (acknowledged §3) |
 | jobs ≤ 2, one CPU token | fast loop fixed to one **master-issued** CPU token (single machine allocation issued by the master — no self-allocation), `--jobs 2`, no parallel gate farms (§6a) |
 | fast loop ≤ 15 min | §6a budget table; strength gates moved to §6b |
