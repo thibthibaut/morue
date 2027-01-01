@@ -44,3 +44,45 @@ the referee — every move validated, games ended by the rules:
 cargo build --release
 uv run --with python-chess tools/match.py --engine target/release/moruesec --opponent greedy --games 8
 ```
+
+## License
+
+Copyright (C) 2026 Thibaut Vercueil
+
+morue is free software licensed under the **GNU Affero General Public
+License v3.0** (AGPL-3.0-only) — see [LICENSE](LICENSE) for the full
+text. In short: you can use, modify, and redistribute it freely,
+including over a network (e.g. as a lichess bot), provided derivatives
+are shared under the same license and source changes are published.
+
+The engine borrows *ideas* (never code) from other open-source engines;
+algorithms themselves are not copyrightable, but if you reuse morue's
+code, the AGPL terms apply.
+
+## Project philosophy (binding for all changes)
+
+- **Simple, explicit, readable code.** Small focused functions; comments
+  explain *why*, not *what*. If a change needs hundreds of lines of
+  machinery, it must justify itself with measured strength evidence.
+- **Offset-based 64-square array board** (a1=0). No bitboards in the
+  engine core. Zero dependencies (std only).
+- **Eval-first heuristic learning.** Prefer small, well-calibrated eval
+  terms with measured feedback over search machinery. Search techniques
+  must prove strength conversion in gates before merging — node savings
+  alone have repeatedly failed to convert (see EXPERIMENTS.md E3).
+- **Calibrated over hand-picked.** Weights come from measurement
+  (screens, tuning), not intuition; hand-picked terms have repeatedly
+  missed their targets (E5).
+- **Every change is pre-registered, measured on the canonical panel
+  (METRICS.md), adversarially reviewed, and logged** in EXPERIMENTS.md +
+  experiments/metrics.csv. Negative results are kept and published.
+- Tests live in src/main.rs; strict clippy (no unwrap/panic outside
+  tests). Simplicity is a merge criterion, checked at review time.
+- **Minimum dynamic allocation — zero in hot paths if possible.** Stack
+  allocation where possible: fixed-capacity arrays with length counters
+  instead of `Vec` in move generation, attack detection, and the search
+  path (current hotspots: `Vec<Move>` per generated move list and the
+  `Vec<u64>` repetition path pushed per node — see EXPERIMENTS.md
+  allocation audit). One-time allocations (TT, UCI channel) are
+  acceptable; per-node heap allocation is not, unless measured
+  justification exists.

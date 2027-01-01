@@ -14,7 +14,7 @@ chunk=$(( (total + JOBS - 1) / JOBS ))
 split -l "$chunk" "$FENS" "$TMP/part_"
 ls "$TMP"/part_* | xargs -P "$JOBS" -I{} ${PY_RUNNER:-~/.local/bin/uv run --with python-chess} \
   tools/match.py --engine "$A" --opponent engine --opponent-engine "$B" \
-  --depth "$D" --start-fens {} --games-per-fen "$GPF" --max-plies 250 \
+  --depth "$D" --start-fens {} --games-per-fen "$GPF" --max-plies "${MAX_PLIES:-250}" \
   2>/dev/null | grep "^score:" > "$TMP/results.txt"
 python3 - "$TMP/results.txt" <<'PYEOF'
 import re, sys
