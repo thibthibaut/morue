@@ -6,8 +6,17 @@
 > built or run. No screen (static MAE, search MAE, bench, match) was executed
 > for this card.** Branch base (unchanged):
 > `eca4137aa576d8a9bb1de92922dc362958374d13`. origin/main has since advanced to
-> `455b641ba2c7c92fc78bc93cbe160f510e603dc6` (PRs #11/#26/#27 merged); all
-> analysis/protocol citations below are pinned to that SHA. **Single strict
+> `79f1364` (PRs #11/#26/#27/#28/#33 merged). `src/` — including
+> `src/eval.rs` — is **byte-identical** between
+> `455b641ba2c7c92fc78bc93cbe160f510e603dc6` and current origin/main
+> (verified by `git diff`: empty for `src/`), and `FRESH_HOLDOUT_PROTOCOL.md`,
+> `PANEL_EXCLUSION_SOURCES.md`, `ANALYSIS.md`, `tools/static_mae.py`,
+> `tools/sample_fresh_holdout.py`, `tools/panel_exclusions.fen`,
+> `experiments/e4/`, `experiments/icca-scout.md` are unchanged between those
+> SHAs (only `METRICS.md` +18 lines, paper/report tooling, `experiments/e10/`
+> changed). The main-reference pin `455b641…` is therefore **deliberately
+> retained as eval-identical** (same `src/` ⇒ same engine); citations below
+> are pinned @ `455b641…`. **Single strict
 > admission rule (review R2): NO engine evaluation of any kind — including the
 > §6a dev fast loop — may occur before BOTH (a) master approval of this card
 > AND (b) a fresh-panel amendment pinning the exact card head SHA and the
@@ -18,7 +27,9 @@
 > (`is_valid()`); that is a library validity check, not an engine run or a
 > screen. Correction history: `abd9fc232e5034710d853cc258fb57af64342458`
 > initial card · `41ffb2b30f406052b698f70216603b3eaf27179b` V3-manifest
-> wording · this commit: outpost-review NO-GO corrections R1–R6 + PENDING V4.
+> wording · `33ebdac8de25daa163c39445b987bae64e2b5132` outpost-review NO-GO
+> corrections R1–R6 + PENDING V4 · this commit: outpost-review round2
+> RC1–RC6.
 
 ---
 
@@ -34,13 +45,17 @@ bolted-on exclusion, does the dead-draw work — the lesson of E5-c and E7-T3).
 
 ## 2. Exact mutation point (single pre-registered pin)
 
-File: `src/eval.rs` (branch base `eca4137aa576d8a9bb1de92922dc362958374d13`,
-231-line `BasicEval`). **Specification only — no code exists** (NO CODE
-status); §6 describes the post-approval procedure only (review R6).
+Target file (specification only): `src/eval.rs` @ branch base
+`eca4137aa576d8a9bb1de92922dc362958374d13` — 231 lines, `BasicEval`;
+verified unchanged on origin/main through `79f1364` (git diff empty for
+`src/`), return expression at line 41. **No code exists** (NO CODE status);
+everything below is what an implementation *would* change, and §6 describes
+the post-approval procedure only (R6/RC5).
 
-- Call site: `impl Evaluate for BasicEval::evaluate()` — after the piece loop,
+- Call site (verified against the base file): `impl Evaluate for
+  BasicEval::evaluate()` — after the piece loop, an implementation would
   extend the returned expression
-  `score + bishop_pair_bonus(white_bishops, black_bishops)` with
+  `score + bishop_pair_bonus(white_bishops, black_bishops)` (line 41) with
   `+ outpost_bonus(board, Color::White) - outpost_bonus(board, Color::Black)`.
 - New constants:
   - `const OUTPOST_BONUS: i32 = 10;` — **the single pre-registered pin.
@@ -100,35 +115,54 @@ outpost FENs (§4 controls) and the pre-registered dev slice, not game 11.
 
 ## 4. Dead-draw re-audit — explicit constructed FENs (not verbal certainty)
 
-Every FEN below was validated with python-chess `is_valid() = True`
-(2027-01-01, library check only; rows 5–7 and 10 re-validated after the
-R3/R4/R6 fixes). Detector traced per §2. "Term" = the
-outpost term's contribution to the eval diff vs the unmodified base.
+Every FEN below was re-validated with python-chess 1.11.2 `is_valid() = True`
+(round 2, RC1). **Probe methodology (recorded per row):** rows whose endgame
+has a locally available Syzygy table (python-chess 1.11.2 bundled sesse.net
+3–4–5-man WDL tables) were **independently probed** with `probe_wdl` —
+rows 1–4, 7, 8, 10, 11 (results in the table). Rows 5–6 (KNNvKP) and the
+row-9 family (KRvKPP) have **no local table**: rows 5–6 are
+**reviewer-tablebase-verified** (outpost-review round2 probe) and are marked
+as such — **not independently re-probed on this machine**; row 9 is verified
+by legal-move enumeration plus a local KQvKR line probe. **No draw or win
+status is claimed without a recorded probe source.** Detector traced per §2
+(scripted trace, round 2). "Term" = the outpost term's contribution to the
+eval diff vs the unmodified base.
 
-| # | family | constructed FEN | detector trace | term |
-|---|---|---|---|---|
-| 1 | KBvK | `7k/8/8/8/8/8/6B1/K7 w - - 0 1` | pieces: K a1, B g2, k h8 — **no knight exists** → no candidate square | 0 |
-| 2 | KNvK, knight out of band | `7k/8/8/8/8/8/6N1/K7 w - - 0 1` | Ng2: f=6, r=1; r=1 ∉ {3,4,5} → band fails | 0 |
-| 3 | KNvK, knight **in band** | `7k/8/8/8/2N5/8/8/K7 w - - 0 1` | Nc4: f=2, r=3 ∈ band ✓; support squares b3/d3 empty — **no white pawns exist** → supported = FALSE (unchasable would be true — no black pawns — but support gates first) | 0 |
-| 4 | KNNvK, both in band | `7k/8/8/8/2N1N3/8/8/K7 w - - 0 1` | Nc4, Ne4: both r=3 ∈ band ✓; no white pawns → unsupported → 0 (cap irrelevant) | 0 |
-| 5 | KNNvKP — **true Troitzky configuration** (review R4): defender pawn h7 on its starting rank, **blockaded by Nh6** — behind the Troitzky line by construction (exact line squares not asserted) | `5k2/7p/7N/8/2N5/8/8/K7 w - - 0 1` | Nh6 (f=7, r=5 ∈ band ✓) and Nc4 (r=3 ∈ band ✓); no white pawns → unsupported → 0; black has no knights → 0 both sides. Black king f8 not in check; h7 pawn blockaded (h6 = N) — validated | 0 |
-| 6 | KNNvKP mirrored — **true Troitzky configuration** (review R4): defender pawn h2 on its starting rank, **blockaded by Nh3** | `k7/8/8/2n5/8/7n/7P/5K2 b - - 0 1` | black Nc5 (r=4 ∈ Black band {2,3,4} ✓) and Nh3 (r=2 ∈ band ✓); no black pawns → unsupported → 0; white has no knights → 0. White king f1 not in check; h2 pawn blockaded (h3 = n) — validated | 0 |
-| 7 | KBvKN — **label/FEN corrected** (review R3; the previous row mislabeled a KBNvK win as KBvKN): White K+B vs Black K+N | `7k/8/8/8/8/2n5/6B1/K7 w - - 0 1` | black Nc3: f=2, r=2 ∈ Black band {2,3,4} ✓; support squares b4/d4 empty — no black pawns → unsupported → 0; white has no knights → 0. FIDE status of KBvKN not asserted in this card | 0 |
-| 8 | wrong-bishop KBP v K | `k7/P7/1K6/8/8/8/8/B7 w - - 0 1` | K b6, P a7, B a1; parity check: a1 dark, a8 light ⇒ bishop does **not** control a8 (wrong bishop ✓); **no knights** → 0 | 0 |
-| 9 | KR vs 2P boundary | `7k/8/8/8/8/8/pp6/R5K1 w - - 0 1` | no knights → 0. (Boundary is tactically lost, not a material dead draw — E5-c accepted-deviation note; included for cohort completeness.) | 0 |
-| 10 | promoted knights — explicit representative FEN (review R6) | `7k/8/8/1N1N4/8/8/8/K7 w - - 0 1` | Nb5 (f=1, r=4 ∈ band ✓), Nd5 (f=3, r=4 ∈ band ✓); no white pawns → unsupported → 0. The array board stores no promotion history, so a promoted-knight KNNvK is indistinguishable from row 4 — this FEN is the representative case | 0 |
-| 11 | KBNvK — **theoretical WIN, not a dead draw** (review R3): the previous row-7 FEN mislabeled this family | `7k/8/8/8/2N5/8/6B1/K7 w - - 0 1` | White K+N+B vs bare king is a forced win (KBN mate), so it belongs to **win-preservation pins**, not the dead-draw cohort. Trace: Nc4 in band, no white pawns → term 0; pin: eval must remain clearly winning | 0 (win pin) |
+| # | family | constructed FEN | status (probe source) | detector trace | term |
+|---|---|---|---|---|---|
+| 1 | KBvK | `7k/8/8/8/8/8/6B1/K7 w - - 0 1` | **FIDE-dead** (Art. 5.6); local: `is_insufficient_material()=True`, Syzygy WDL=0 | no knight exists → no candidate square | 0 |
+| 2 | KNvK, knight out of band | `7k/8/8/8/8/8/6N1/K7 w - - 0 1` | **FIDE-dead**; local: insuff=True, WDL=0 | Ng2: r=1 ∉ {3,4,5} → band fails | 0 |
+| 3 | KNvK, knight **in band** | `7k/8/8/8/2N5/8/8/K7 w - - 0 1` | **FIDE-dead**; local: insuff=True, WDL=0 | Nc4: r=3 ∈ band ✓; no white pawns exist → supported=FALSE (support gates first) | 0 |
+| 4 | KNNvK, both in band | `7k/8/8/8/2N1N3/8/8/K7 w - - 0 1` | **theoretical draw, NOT FIDE-dead**; local: insuff=False, Syzygy WDL=0 | Nc4, Ne4: both r=3 ∈ band ✓; no white pawns → unsupported → 0 | 0 |
+| 5 | KNNvKP Troitzky family — **true draw, defender pawn BEYOND the line** (RC1; replaces the round-1 row whose pawn sat behind the line — see direction note below) | `5k2/8/8/8/2N5/7p/7N/K7 w - - 0 1` | **draw — reviewer-tablebase-verified** (outpost-review round2); local: `is_valid()`+trace only, KNNvKP table not present locally, **not independently re-probed** | Nc4: r=3 ∈ band ✓, no white pawns → unsupported → 0; Nh2: r=1 ∉ band; black has no knights → 0 both sides; black pawn h3 far advanced; black king f8 not in check | 0 |
+| 6 | row 5 mirrored (colors reversed) | `k7/7n/7P/2n5/8/8/8/5K2 b - - 0 1` | same probe status as row 5 (reviewer-verified draw; not locally re-probed) | black Nc5: mirrored band ✓, no black pawns → unsupported → 0; Nh7 out of band; white has no knights → 0; white pawn h6 far advanced; white king f1 not in check | 0 |
+| 7 | KBvKN (White K+B vs Black K+N) | `7k/8/8/8/8/2n5/6B1/K7 w - - 0 1` | **theoretical draw, NOT FIDE-dead** (helpmate exists); local: insuff=False, **Syzygy WDL=0** | black Nc3: mirrored band ✓; no black pawns → unsupported → 0; white has no knights → 0 | 0 |
+| 8 | wrong-bishop KBP v K | `k7/P7/1K6/8/8/8/8/B7 w - - 0 1` | **theoretical draw**; local: **Syzygy WDL=0** (a1 dark bishop cannot control light a8) | no knights → 0 | 0 |
+| 9 | KR vs 2P — **WIN pin (Black), not a dead draw** (RC1) | `7k/8/8/8/8/8/pp6/R5K1 w - - 0 1` | **Black win, verified**: all 11 White legal moves allow an immediate black promotion (enumerated, python-chess); 1.Rxa2 b1=Q+ line probed local Syzygy KQvKR **WDL=−2** (White to move). No KRvKPP table locally | no knights → 0. Pin: eval must remain clearly favoring Black | 0 (win pin) |
+| 10 | promoted knights KNNvK — explicit representative FEN | `7k/8/8/1N1N4/8/8/8/K7 w - - 0 1` | same family as row 4; local: **Syzygy WDL=0 on this exact FEN** | Nb5, Nd5: both r=4 ∈ band ✓; no white pawns → unsupported → 0. Array board stores no promotion history — indistinguishable from row 4 | 0 |
+| 11 | KBNvK — **theoretical WIN (White), win pin** (R3/RC1) | `7k/8/8/8/2N5/8/6B1/K7 w - - 0 1` | **White win, local Syzygy WDL=+2** (White to move) — tablebase-verified | Nc4 in band, no white pawns → term 0; pin: eval must remain clearly winning for White | 0 (win pin) |
 
-**FIDE-dead vs theoretical-draw precision (review R4):** KBvK and KNvK (rows
-1–3) are **FIDE dead** positions (Art. 5.6: no possible checkmate by any
-series of legal moves). KNNvK (rows 4, 10) is **not** FIDE-dead — mate
-positions exist with cooperative play — but is a **theoretical draw** (mate
-cannot be forced); it stays in the cohort as a theoretical-draw/label-0 case,
-and the term == 0 requirement on it guards equal-bucket phantom inflation
-rather than FIDE-dead inflation. KBvKN (row 7): FIDE status not asserted in
-this card. Rows 5–6: defender pawn on its starting rank, blockaded by a
-knight — behind the Troitzky line by construction; exact line squares not
-asserted.
+**FIDE-dead vs theoretical-draw precision (R4/RC1, probe-backed):** KBvK and
+KNvK (rows 1–3) are **FIDE dead** (Art. 5.6) — locally verified
+(`is_insufficient_material()=True`) and WDL=0. KNNvK (rows 4, 10) is **not**
+FIDE-dead (locally verified `is_insufficient_material()=False` — mate
+positions exist with cooperative play) but is a **theoretical draw** (local
+Syzygy WDL=0 on both FENs); the term == 0 requirement on it guards
+equal-bucket phantom inflation rather than FIDE-dead inflation. KBvKN (row 7):
+not FIDE-dead, theoretical draw — **locally probed WDL=0**. Wrong-bishop KBPvK
+(row 8): theoretical draw — **locally probed WDL=0**. Rows 5–6: draws per the
+**reviewer's tablebase probe** (not locally re-probed; KNNvKP table absent).
+Rows 9 and 11 are **win pins**, not draws (row 11 locally probed WDL=+2;
+row 9 Black win verified by enumeration + KQvKR line probe WDL=−2).
+
+**Troitzky direction (corrected per RC1):** in KNN vs KP, a defender pawn
+blockaded **on or behind** the Troitzky line is a theoretical **win for the
+KNN side**; dead draws require the defender pawn **beyond** the line
+(advanced past it). The round-1 rows 5/6 (defender pawn on its starting
+rank, blockaded by a knight) were therefore **mislabeled as draws and are
+withdrawn**; the replacement rows 5/6 above use the reviewer's
+tablebase-verified draw FENs with the defender pawn far advanced (h3 / h6).
+Exact line squares are **not asserted** in this card.
 
 **Controls (the detector is not vacuously zero):**
 
@@ -143,7 +177,8 @@ signatures (the E5-c/E7 lesion class). Drawn positions with real material
 the term may fire; that is signal, not phantom inflation, and is measured by
 the slice/bucket MAE rather than excluded by construction. The fast-loop
 cohort test (§6a step 2) requires eval diff == 0 vs the main-reference binary on
-every FEN in rows 1–10 above (row 11 is a win-preservation pin, tested separately).
+every **dead-draw cohort** FEN (rows 1–8, 10); the **win pins** (rows 9, 11)
+are tested separately for sign preservation.
 
 ## 5. Predicted effect (honest)
 
@@ -171,31 +206,47 @@ allocation issued by the master — this card does not self-allocate compute),
 at most **2 worker jobs** (`--jobs 2`), **no parallel gate farms**.
 **Strength measurements are outside this loop** (§6b).
 
-**Outpost slice — mechanical definition (pre-registered, review R1).** Slice
+**Outpost slice — mechanical definition (pre-registered, R1/RC3).** Slice
 = rows of the dev TSV whose normalized four-field FEN yields ≥1 qualifying
 knight for either color under the §2 detector spec. Reference script:
-`tools/outpost_slice.py` (Python replica of §2 over four-field FENs) **must be
-committed in the implementation PR before any engine evaluation**; until it
-exists, §2 is the mechanical definition of record. Label source: the dev TSV
-second column (integer cp, White perspective; lichess cloud-eval deepest
-qualifying entry per the dataset hygiene rules). MAE formula: slice MAE =
-(1/n) Σ |eval_cp(FEN) − label_cp| over the n slice rows, where eval_cp is the
-engine `--eval` White-perspective cp, computed identically for candidate and
-main-reference binaries. Expected n: **not estimated in this NO-CODE card and
-deliberately not guessed** — the reference script must record the exact n in
-the implementation log **before any engine evaluation**; underpowered rule
-(fixed now): **n < 200 ⇒ PARK** (A7.3 inconclusive: no merge, no
-reject-on-null, no re-gene on the same panel). If the master wants a numeric
-expected n pre-registered, it must be master-supplied or script-recorded
-before any engine eval — this card does not guess it.
+`tools/outpost_slice.py` (pure-Python replica of §2 over four-field FENs;
+**uses no engine**) must be committed before any engine evaluation; until it
+exists, §2 is the mechanical definition of record.
+**No-engine script preapproval (RC3):** because the script performs no
+engine evaluation, it is preapproved to be committed and run — with its
+outputs (exact slice row count **n**, slice FEN list, list SHA-256) recorded
+in the implementation log — **before master approval/admission**; the
+admission amendment then pins the recorded n, so **n is known at admission
+time**. This card does not guess n.
+**Slice denominator (explicit, RC3):** slice MAE = (1/**n**) Σ_{i∈slice}
+|eval_cp(FEN_i) − label_i|, where the denominator **n** is the
+script-recorded slice row count, identical for candidate and main-reference
+binaries; eval_cp is the engine `--eval` White-perspective cp.
+**Label provenance (corrected, RC3):** dev TSV = the 46,553-row clean dev
+sample (`sample_dev.tsv`) behind METRICS.md metric 1 `static_mae_dev`
+(`hl_measure.py mae --split dev`) and metric 3; label = the second TSV
+column, cp labels produced by the lichess DB eval JSONL pipeline (pookie
+`~/data/lichess_db_eval.jsonl.zst`; primary PV `pvs[0]`, per-entry depth/cp
+filter, deepest qualifying entry — the label rules of
+`FRESH_HOLDOUT_PROTOCOL.md` §Label and position rules); `tools/static_mae.py`
+reads the column as float.
+**Script-vs-Rust disagreement handling (RC3):** the Python script is the
+definition of record for slice membership; once the Rust detector exists, a
+**no-engine** diff of the two slice lists over the same dev TSV must show
+**zero disagreements before any engine evaluation**; any disagreement ⇒
+implementation bug ⇒ fix and re-diff; an unresolved disagreement blocks
+evaluation (PARK).
+**Underpowered rule (fixed now):** **n < 200 ⇒ PARK** (A7.3).
+**Inconclusive zone (RC3/A7.3):** slice MAE improvement ≥ 3% ⇒ target met;
+0 ≤ improvement < 3% ⇒ inconclusive ⇒ **PARK**; improvement < 0 ⇒ REJECT.
 
 Budget (all steps post-admission only):
 
 | step | content | budget |
 |---|---|---|
 | 1 | Pre-registration: this card, pin, cohort FEN list, slice definition, decision rules — fixed **before any build**; pin values recorded in the log before screening (E8 batch rule) | 2 min (docs) |
-| 2 | If approved, the implementer would: create own branch, implement the §2 gene, `cargo build --release` (~4 s), `cargo test --release` — existing suite plus new tests: mirror symmetry (mirror FEN → negated eval), dead-draw cohort diff == 0 vs main-ref (rows 1–10), startpos unchanged (diff == 0), win-preservation pins (incl. row 11 KBNvK), oracle suite unchanged — all post-admission only | 3 min |
-| 3 | Static screen (post-admission only): `python3 tools/static_mae.py --engine target/release/moruesec --tsv <dev tsv> --jobs 2` — full 46,553-position dev, one master-issued machine, 2 workers (tool header: ~1–2 min at higher job counts; budgeted conservatively at jobs=2) | 4–6 min |
+| 2 | If approved, the implementer would: create own branch, implement the §2 gene, `cargo build --release` (~4 s), `cargo test --release` — existing suite plus new tests: mirror symmetry (mirror FEN → negated eval), dead-draw cohort diff == 0 vs main-ref (rows 1–8, 10), startpos unchanged (diff == 0), win-preservation pins (rows 9, 11), oracle suite unchanged — all post-admission only | 3 min |
+| 3 | Static screen (post-admission only): `python3 tools/static_mae.py --engine target/release/moruesec --tsv ~/data/sample_dev.tsv --jobs 2` — full 46,553-position dev (`sample_dev.tsv` per METRICS.md metrics 1/3), one master-issued machine, 2 workers. Tool header @ `455b641…` (verbatim): "Shards the TSV across --jobs workers so a full 46k-position dev screen takes ~1-2 min on a laptop"; usage default `[--jobs 6]`. Pre-registered cap `--jobs 2` ⇒ conservative budget | 4–6 min |
 | 4 | Outpost-slice scoring (post-admission only): `--eval` batch over the reference-script slice FEN list, candidate vs main-ref binary | 1 min |
 | 5 | Log writing + buffer | 3 min |
 | | **total** | **≤ 15 min** |
@@ -252,7 +303,11 @@ day (A/B perspective rule), not hardcoded from older commits.
      value aborts; no audit values hardcoded in the sampler — plus every
      normalized key in old sealed `~/data/sample_heldout.tsv`;
      `verification_overlap` between the output and the union of both key
-     sets must be exactly **0**.
+     sets must be exactly **0**. **RC6:** the V4 amendment must also update
+     the A7 panel doc and the on-main protocol docs
+     (`FRESH_HOLDOUT_PROTOCOL.md`) and the `APPROVED_V3_*` env terminology —
+     **not only the CLI args in this card**; a card-only edit is not
+     sufficient admission.
    - Label rules as pre-registered there: primary PV `pvs[0]` only;
      per-entry filter `depth >= 30`, nonempty `pvs`, integer `cp`,
      `|cp| <= 2000` (boundaries accepted); deepest qualifying entry, ties
@@ -261,67 +316,69 @@ day (A/B perspective rule), not hardcoded from older commits.
    - Output: `~/data/fresh_holdout_232k.tsv` (headerless,
      `<four-field-FEN>\t<integer-cp>`) with `.sha256` / `.meta.json`
      sidecars; production run is master-only on pookie.
-   - **Panel candidate-set amendment (context for the strict rule below)**:
-     this card is **not** in the fixed candidate set of
-     `HELDOUT_PANEL_2027-01-01.md` / amendment A7 ("No other branch, gene,
-     or variant is admitted to this panel"). Per that document, a
-     candidate-set change **before reveal** requires an explicit amendment;
-     per its one-shot rule and A7.4, any eval-changing follow-up **after
-     reveal** requires a freshly sampled, pre-registered holdout from
-     previously unused data. Precedent: E7b-T1 was assigned to the fresh
-     232k holdout by master decision (A7, E7b exclusions). This card
-     requests the same treatment: a master amendment admitting
-     `e9-outpost-card@<commit-sha>` to the fresh 232k panel **before any
-     reveal**, with §7 decision rules attached.
-   - **Sealed buckets (fixed now; review R5 adds the decisive aggregate)**:
-     dead-draw cohort (§4 rows 1–10: FIDE-dead Art. 5.6 material-insufficient
-     + theoretical-draw tablebase-verifiable); startpos + common openings;
-     tactics subset (label |cp| ≥ 300 from the TSV label column); and the
-     **additive decisive aggregate: ALL rows with |label| ≥ 300 cp (any
-     material), reported separately from the tactics subset — every guard
-     applies to every bucket.**
-   - **Admission — single strict rule (review R2), stated identically in
-     the banner, §6, §6b.3 and §9**: master approval + fresh-panel
-     amendment required **BEFORE ANY engine evaluation, including the dev
-     fast loop**. The amendment must pin verbatim: (i) the **exact card
-     head SHA** of the approved card (a file cannot embed its own commit
-     SHA — the amendment and the PR record record it; prior heads
-     `abd9fc232e5034710d853cc258fb57af64342458`,
-     `41ffb2b30f406052b698f70216603b3eaf27179b`, plus the R1–R6 correction
-     head recorded in the PR); and (ii) the **pinned fresh-panel
-     main-reference SHA**: `origin/main` @
-     `455b641ba2c7c92fc78bc93cbe160f510e603dc6`. No variant admitted. No
-     engine evaluation of any kind before both pins exist.
+   - **Sealed buckets (fixed now; R5/RC1/RC4):** dead-draw cohort = §4
+     rows 1–8 and 10, with per-row probe status as recorded in §4
+     (FIDE-dead rows locally verified via `is_insufficient_material`;
+     theoretical-draw rows locally probed WDL=0 where tables exist;
+     rows 5–6 reviewer-tablebase-verified) — **win pins (rows 9, 11) are
+     NOT in this cohort**; startpos + common openings; tactics subset
+     (label |cp| ≥ 300 from the TSV label column); and the **additive
+     decisive aggregate: ALL rows with |label| ≥ 300 cp (any material)**,
+     reported separately from the tactics subset. **Numeric aggregate band
+     (RC4):** over the n_agg aggregate rows, Δ_agg = MAE_cand − MAE_main;
+     paired per-row absolute-error differences d_i = |eval_cand,i −
+     label_i| − |eval_main,i − label_i|; SE = s_d/√n_agg (sample std of
+     d_i); guard band **G = max(0.02 × MAE_main_agg, 1.5 × SE)**; Δ_agg > G
+     ⇒ REJECT, otherwise pass; n_agg, SE and G always reported. Every
+     guard applies to every bucket.
+   - **Admission — single strict rule (R2/RC2), stated identically in the
+     banner, §6, §6b.3 and §9**: master approval + fresh-panel amendment
+     required **BEFORE ANY engine evaluation, including the dev fast
+     loop**. This card is not in the fixed A7 candidate set
+     (`HELDOUT_PANEL_2027-01-01.md`), so the amendment is the admission
+     mechanism. The amendment must pin verbatim: (i) the **exact card head
+     SHA** of the approved card (a file cannot embed its own commit SHA —
+     the amendment and the PR record pin it; prior heads `abd9fc2…`,
+     `41ffb2b…`, `33ebdac…`, current head pinned in the PR body and
+     comments); and (ii) the **pinned fresh-panel main-reference SHA**:
+     `455b641ba2c7c92fc78bc93cbe160f510e603dc6` — **deliberately retained
+     as eval-identical to current origin/main @ `79f1364`** (`src/`
+     unchanged between the two SHAs, verified by git diff; see banner).
+     No variant admitted. No engine evaluation of any kind before both
+     pins exist.
 4. **Slow loop**: winrate gate vs SF19 (`tools/match.py`, book-exit paired
    starts + endgame suite, referee-side Syzygy adjudication) — outside the
    fast loop, master-scheduled.
 
 ## 7. Falsification criteria (pre-registered; single pin — no sweep rule)
 
-Any one ⇒ **REJECT** (or PARK on target miss), for that exact hash:
+Verdict vocabulary (fixed now, RC5): **REJECT** = hard-guard breach or
+regression beyond a numeric band — the gene is dead for that exact hash.
+**PARK** (A7.3 + panel rule 5) = target miss, inconclusive zone, or
+underpowered sample — **no merge, no reject-on-null, no re-gene on the same
+panel/holdout, no silent re-roll**; only a master-approved new
+panel/holdout amendment can re-open the proposal. Each criterion below is
+labeled with its verdict.
 
-**PARK (defined once, applies everywhere — A7.3 + panel rule 5):** an
-inconclusive or underpowered result means **PARK** — no merge, no
-reject-on-null, no re-gene on the same panel/holdout, no silent re-roll.
-Only a master-approved new panel/holdout amendment can re-open the proposal.
-
-1. Full dev MAE regresses **> +0.5%** vs the same-day main-reference build.
+1. Full dev MAE regresses **> +0.5%** vs the same-day main-reference build ⇒ **REJECT**.
 2. Any canonical bucket regresses **> +2%** (equal / 100–500 / ≥500 / ≥20pc /
-   10–19pc / <10pc, per the canonical panel); the **additive decisive
-   aggregate |label| ≥ 300 cp (all material, §6b.3 sealed buckets) must not
-   regress vs main-ref** (review R5).
-3. Outpost-slice MAE improvement **< 3%** vs main-ref (target miss ⇒ PARK);
-   slice **n < 200 ⇒ PARK (underpowered, A7.3, §6a rule)** rather than a
-   pass/fail verdict; exact n as recorded by the reference script
-   `tools/outpost_slice.py` before any engine eval.
-4. **Any nonzero eval diff on the §4 dead-draw cohort FENs** vs main-ref ⇒
-   dead-draw inflation ⇒ REJECT.
-5. Mirror-symmetry or startpos-unchanged test failure ⇒ REJECT (bug).
-6. Win-preservation pin violated ⇒ REJECT (E5-b lesson).
+   10–19pc / <10pc, per the canonical panel) ⇒ **REJECT**. Additive
+   decisive aggregate |label| ≥ 300 cp (all material, §6b.3): Δ_agg > G
+   with **G = max(0.02 × MAE_main_agg, 1.5 × SE)** (RC4 band, §6b.3) ⇒
+   **REJECT**; otherwise pass.
+3. Outpost-slice MAE vs main-ref (denominator n = script-recorded, §6a):
+   improvement **≥ 3%** ⇒ target met; **0 ≤ improvement < 3% ⇒
+   inconclusive zone ⇒ PARK** (A7.3, RC3); improvement **< 0 ⇒ REJECT**;
+   **n < 200 ⇒ underpowered ⇒ PARK**.
+4. **Any nonzero eval diff on the §4 dead-draw cohort FENs (rows 1–8,
+   10)** vs main-ref ⇒ dead-draw inflation ⇒ **REJECT**; **win-pin sign
+   flip on rows 9 or 11 ⇒ REJECT**.
+5. Mirror-symmetry or startpos-unchanged test failure ⇒ **REJECT** (bug).
+6. Win-preservation pin violated ⇒ **REJECT** (E5-b lesson).
 7. Outside-loop gates: fixed-depth A/B regression beyond the threshold fixed
    at admission, `search_mae_200ms` beyond the +2% A4 band, or any
-   sealed-panel guard breach ⇒ REJECT/PARK for that exact hash (one-shot
-   rule; no re-gene on the same holdout).
+   sealed-panel guard breach ⇒ **REJECT/PARK** per gate for that exact
+   hash (one-shot rule; no re-gene on the same holdout).
 8. **Single pin**: if 10 cp fails the slice target, the card is PARKed — no
    re-pin, no sweep, no weight shopping without a new pre-registered card
    (E4-d F3 / E7 selection-adjusted-bars lesson).
@@ -338,12 +395,15 @@ gates) · OCB/drawish scales (E5-b) · KPK bitbase / Texel / KQKP-KBNK-fortress
 (E8 Card T) · rook K/Q-on-file targeting (E8 Card B) · exposed advanced-pawn
 penalty (E8-c′) · check extensions / qsearch quiet checks
 (`experiments/e4/e4-research-search.md` §11 @ `455b641…`, excluded).
-Outposts appear only as *surveyed* in
-`experiments/e4/e4-research-eval.md` §1.5 @ `455b641…` ("Not in the top-8… cheap
-Low-cost mg term") and `experiments/icca-scout.md` @ `455b641…`
-("Surveyed in E4 docs (considered)"; "none of these are in your E4 top-8 or
-E1/E2/E5 experiments") — never implemented, never carded. Baseline context:
-`BASELINE_E8.md` @ `455b641…` (PR #11).
+Outposts appear only as *surveyed*, never implemented or carded:
+`experiments/e4/e4-research-eval.md` @ `455b641…` — survey entry **§1.5**
+(line 42, "Knight outposts (and bishop outposts)") and prioritization note
+**§3** (line 211: "Not in the top-8 (lower priority / costly on a mailbox
+board): … outposts (cheap Low-cost mg term — reasonable to add alongside
+#8)"); `experiments/icca-scout.md` @ `455b641…` — outpost-specific
+honorable mention at **line 308** ("Outposts (knight + bishop) — … In your
+E4 survey §1.5; not yet tried."). Baseline context: `BASELINE_E8.md` @
+`455b641…` (PR #11).
 
 Rejected alternative candidates considered for this card: safe-knight
 mobility (needs an enemy-pawn gate and still inflates KNNvKP Troitzky
@@ -359,11 +419,11 @@ a mailbox board), all rook/pawn/king-safety terms (closed lines / E8 cards).
 | lean code | ~20-line helper + 2 constants + 1 call-site expression |
 | minimal dynamic allocation | **zero** allocation in `evaluate()`; no `attackers_to`, no Vec, no ray walks |
 | consistent MAE + strength metrics | canonical panel: static MAE (fast loop) + fixed-depth A/B + search MAE + slow-loop winrate (all outside/after the loop), same buckets as METRICS.md |
-| pre-registration | this card is the pre-registration: pin, detector, cohort, slice, bands, decision rules fixed before any build; **single strict admission rule (R2): master approval + fresh-panel amendment BEFORE ANY engine evaluation, including the dev fast loop**, pinning the exact card head SHA and the main-reference SHA `455b641ba2c7c92fc78bc93cbe160f510e603dc6` |
-| dead-draw inflation guard | detector precondition audited against explicit constructed FENs (§4 rows 1–11, R3/R4-corrected: true Troitzky blockade rows, true KBvKN row, KBNvK moved to win pins) + FIDE-dead (Art. 5.6) vs theoretical-draw precision note + cohort diff==0 test + equal-bucket +2% band; detector does NOT explain game 11's Nd5 (acknowledged §3) |
+| pre-registration | this card is the pre-registration: pin, detector, cohort, slice, bands, decision rules fixed before any build; **single strict admission rule (R2): master approval + fresh-panel amendment BEFORE ANY engine evaluation, including the dev fast loop**, pinning the exact card head SHA and the main-reference SHA `455b641ba2c7c92fc78bc93cbe160f510e603dc6` (deliberately retained as eval-identical to current origin/main @ `79f1364`; `src/` unchanged) |
+| dead-draw inflation guard | detector precondition audited against explicit constructed FENs (§4 rows 1–11, RC1-corrected: reviewer-tablebase-verified Troitzky draw rows 5–6 with defender pawn beyond the line, KBvKN row 7, win rows 9/11 labeled as win pins) + per-row probe sources recorded (local Syzygy WDL probes rows 1–4/7/8/10/11; reviewer probe rows 5–6, not locally re-probed; enumeration + KQvKR line probe row 9) + FIDE-dead (Art. 5.6) vs theoretical-draw precision + cohort diff==0 test (rows 1–8, 10) + equal-bucket +2% band; detector does NOT explain game 11's Nd5 (acknowledged §3) |
 | jobs ≤ 2, one CPU token | fast loop fixed to one **master-issued** CPU token (single machine allocation issued by the master — no self-allocation), `--jobs 2`, no parallel gate farms (§6a) |
 | fast loop ≤ 15 min | §6a budget table; strength gates moved to §6b |
-| actual fresh-holdout protocol | §6b.3 cites seed 20270101, Algorithm R, per `FRESH_HOLDOUT_PROTOCOL.md` @ `455b641…` (merged PR #27) — no new seed/md5, no new panel; approved exclusions **PENDING V4** (V3 @ PR #26 recorded as superseded-pending: master found V3 missed raw .fen lines/color-reversed forms; V4 SHA/count to be master-published before any sealed eval) |
+| actual fresh-holdout protocol | §6b.3 cites seed 20270101, Algorithm R, per `FRESH_HOLDOUT_PROTOCOL.md` @ `455b641…` (merged PR #27) — no new seed/md5, no new panel; approved exclusions **PENDING V4** (V3 @ PR #26 recorded as superseded-pending: master found V3 missed raw .fen lines/color-reversed forms; V4 SHA/count to be master-published before any sealed eval; the V4 amendment must also update the A7/main docs and `APPROVED_V3_*` env terminology, not only CLI args — RC6) |
 
 ---
 
