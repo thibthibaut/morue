@@ -424,22 +424,32 @@ timing confirmation still pending.
   per PR body: PUBLIC-DEV CALIBRATION TOOLING ONLY / NO REAL RUN / TOKEN
   REQUIRED — no production run performed, master-granted public-dev CPU token
   required before any real execution; research-eval core arithmetic sign-off
-  stands; **runbook v3 in progress** (master instruction 2027-01-01).
-  **No calibration success is claimed.**
+  stands; **runbook v3 is READY at owner-supplied SHA-256
+  `cd47c5a21bbacbc11b74078d562babbad3c6c0a385ca577937c523db1af407e5`**,
+  with offline `uv` Python 3.12 verified on pookie (owner/master instruction
+  2027-01-01; not re-run for this docs-only update); **production calibration
+  remains UNRUN / token-gated**. **No calibration success is claimed.**
 - **No fresh-holdout scan run** — PR #27 delivered the sampling *tool* +
   independent sign-off only; no sample drawn, no results (jsonl
   `sampler-signoff-fresh-holdout-merged-2027-01-01`; `FRESH_HOLDOUT_PROTOCOL.md`
   status section). Draft A7.4 additionally requires **recomputation of the
   150k/232k sizing after any upward calibration** before any fresh scan (§6).
-- **G1/R5 UNRUN; comparator under exact-SHA review** — E7b occupied-only
-  candidate (PR #24, OPEN): current branch head `592500e6abad406d83f62ea6365f326c49930069`
-  (public on origin `refs/heads/e7b-t1-occupied` + PR head ref, verified via
-  `gh`/`git ls-remote` 2027-01-01) has the **comparator + 29 new tests
-  (62 total OK, 1 skipped) under exact-SHA review** (test/review status per
-  master instruction 2027-01-01; PR body still describes the earlier round-3
-  head `f4fda23df9bef2d6db0f1f449dc5fdbdfa126de6`); **G1/R5 UNRUN** — gates
-  pre-committed, not run; R5 must share the later master-approved G1+R5 token
-  (jsonl `pr24-e7b-t1-occupied-only-2027-01-01`).
+- **G1+R5 READY for a FUTURE master token but UNRUN; comparator AND protocol
+  GO** — E7b occupied-only candidate (PR #24, OPEN): exact head
+  `592500e6abad406d83f62ea6365f326c49930069` (public on origin
+  `refs/heads/e7b-t1-occupied` + PR head ref, verified via `gh`/`git ls-remote`
+  2027-01-01). Owner/master instruction 2027-01-01 records **both comparator
+  and protocol GO** at this head: comparator `experiments/e7b/g1_compare_d6.py`
+  content SHA-256 `14849d2b04680ffc3a335c39215ea3e71a6d70bebd0858bd752781164d256289`;
+  runbook `E7B-G1-R5-RUNBOOK-DRAFT.md` content SHA-256
+  `d77c1b92645f33b7eac238f5cf02ffb35b26d60c215dcb4bceba39bf811f50cf` (both
+  hashes re-computed locally for this docs update). This GO is a
+  review/readiness verdict, **not a CPU token or execution authorization**. The
+  comparator + 29 new tests (62 total OK, 1 skipped) remain tooling/status only;
+  **G1+R5 are ready for a FUTURE master token but still UNRUN** — no gate has
+  run, no result is claimed, and R5 must share the later master-approved G1+R5
+  token (jsonl `pr24-e7b-t1-occupied-only-2027-01-01`; earlier round-3 head
+  `f4fda23df9bef2d6db0f1f449dc5fdbdfa126de6` retained as history).
 - **No OPT timing results** — PR #20 opt-2-attack (OPEN) remains a technical
   pass only; clean d7/d8 timing pending a Mac-local window; wall-time fields
   from the load-elevated run are not used (jsonl
@@ -478,10 +488,10 @@ timing confirmation still pending.
 |---|---|---|
 | #19 | E7 T2-only `df106ee` (bad-bishop penalty) | OPEN; ledgered precise screen 137.8789 (−0.53%) exists on main, but bar margin ~0.04cp so sealed/strength evidence still necessary (F9); any new PR #19 values not on main |
 | #20 | OPT2 opt-2-attack (allocation) | OPEN — TECHNICAL PASS / TIMING PENDING / NOT MERGE APPROVED; `not_evidence` (jsonl) |
-| #24 | E7b-T1 occupied-only gene b | OPEN — CANDIDATE, **G1/R5 UNRUN**; current head `592500e6abad406d83f62ea6365f326c49930069` (public on origin, verified via `gh`) with comparator + 29 new tests (62 total OK, 1 skipped) under exact-SHA review (master instruction 2027-01-01); `not_evidence_for_merge` (jsonl) |
+| #24 | E7b-T1 occupied-only gene b | OPEN — CANDIDATE, **comparator + protocol GO; G1+R5 ready for a FUTURE master token but UNRUN**; exact head `592500e6abad406d83f62ea6365f326c49930069` (comparator SHA-256 `14849d2b…`; runbook SHA-256 `d77c1b92…`; GO per owner/master instruction 2027-01-01; no gate result); `not_evidence_for_merge` (jsonl) |
 | #31 | OPT3 legal-move retain (allocation) | OPEN — **Phase A NOT RUN**; public head `596c72a0622824918be0dffbfe3e60b39b891cc3` (no commands run per PR body); current `9a79468` runbook execution **HELD for Phase B binary-SHA recipe/remap compatibility review** (master instruction 2027-01-01; local/unpublished, not on origin) — not execution-ready, not evidence |
 
-*Scope note (completeness):* the table lists all open candidate/proposal PRs (verified via `gh pr list` 2027-01-01 at main `8ee3f86`); the remaining open PRs at this head are process/infrastructure/pre-registration items outside that scope, named so nothing is hidden: **#4** (UCI `go infinite` bestmove-hold fix — engine-code PR), **#9** (E6-b2 PAIR=29-only fallback under amended panel A6 — F9 records it as fallback only under the amended panel), **#12** (one-shot sealed-panel pre-registration — **LAUNCH STOPPED** pending V4 aggregate overlap + paired-SE calibration per the unmerged master drafts; V3 MUST NOT BE USED for launch; still OPEN). Merged since the last refresh and therefore no longer open: **#35** (`f77bb26424ea10a25b3f051d5a88624cf7241f22` — R1 card, docs-only proposal record, NOT admitted), **#38** (`8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` — TT Upper card, docs-only proposal record, NOT admitted), plus earlier **#29** (`0c7da0d…`), **#36** (`c19ce26…` — this doc), **#37** (`2a07daf…` — tooling, production calibration UNRUN). This status refresh rewrites branch `paper-status-update` onto main `8ee3f86` as ONE commit (PR #39).
+*Scope note (completeness):* the table lists all open candidate/proposal PRs (verified via `gh pr list` 2027-01-01 at main `8ee3f86`); the remaining open PRs at this head are process/infrastructure/pre-registration items outside that scope, named so nothing is hidden: **#4** (UCI `go infinite` bestmove-hold fix — engine-code PR), **#9** (E6-b2 PAIR=29-only fallback under amended panel A6 — F9 records it as fallback only under the amended panel), **#12** (one-shot sealed-panel pre-registration — **LAUNCH STOPPED** pending V4 aggregate overlap + paired-SE calibration per the unmerged master drafts; V3 MUST NOT BE USED for launch; still OPEN). Merged since the last refresh and therefore no longer open: **#35** (`f77bb26424ea10a25b3f051d5a88624cf7241f22` — R1 card, docs-only proposal record, NOT admitted), **#38** (`8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` — TT Upper card, docs-only proposal record, NOT admitted), plus earlier **#29** (`0c7da0d…`), **#36** (`c19ce26…` — this doc), **#37** (`2a07daf…` — tooling, production calibration UNRUN). The eighth-pass refresh rewrote branch `paper-status-update` onto main `8ee3f86` as ONE commit; the ninth pass is a NORMAL fast-forward status-only addendum on top of the eighth-pass head `a0dbd0213693b3b1a99f90597b168a62d01b4910` (PR #39).
 
 **Ledger/plot state:** `experiments/metrics.csv` **unchanged through the
 PR #36/#29/#37/#35/#38 merges and this refresh** (sha256
