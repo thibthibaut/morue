@@ -1340,6 +1340,82 @@ mod tests {
     }
 
     #[test]
+    fn test_eval_bad_bishop() {
+        // Bad bishop (E7-T2): −10 cp per own pawn on the bishop's
+        // square color, capped at 3 pawns (−30 per bishop), flat.
+        // Square color of index s = (file + rank) % 2, a1 = dark.
+        // All values hand-computed here and cross-checked against the
+        // release binary's --eval mode; reference (pre-term) scores
+        // noted for the delta.
+        //
+        // Bc1 (dark) + own pawn b2 (dark), bare kings: baseline
+        // 430 (Bc1: 330 − 10 PST; Pb2: 100 + 10 PST; kings cancel),
+        // penalty 1 pawn × 10 = −10 → 420 (ref: 430).
+        let board = Board::from_fen("4k3/8/8/8/8/8/1P6/2B1K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 420, "one own pawn on the bishop color");
+
+        // Cap: Bc1 (dark) + FOUR own dark pawns (b2/d2/f2/h2) →
+        // min(4, 3) × 10 = −30, not −40. Baseline 725 (Bc1 320 +
+        // pawns 110+80+110+105) → 695 (ref: 725).
+        let board = Board::from_fen("4k3/8/8/8/8/8/1P1P1P1P/2B1K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 695, "penalty capped at 3 pawns");
+
+        // Color specificity: the same four dark pawns do NOT penalize
+        // a LIGHT-squared bishop (Bf1) — baseline 725 unchanged.
+        let board = Board::from_fen("4k3/8/8/8/8/8/1P1P1P1P/4KB2 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 725, "light bishop ignores dark pawns");
+
+        // The black mirror (bc8 light + own pawn b7 light — the color
+        // mirror flips square colors together) negates: −420.
+        let board = Board::from_fen("2b1k3/1p6/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -420, "black bad bishop mirror");
+
+        // Both sides with a bad bishop: the penalties cancel exactly.
+        let board = Board::from_fen("2b1k3/1p6/8/8/8/8/1P6/2B1K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 0, "symmetric bad bishops cancel");
+
+        // Turn independence: the eval ignores the side to move.
+        for turn in ["w", "b"] {
+            let fen = format!("4k3/8/8/8/8/8/1P6/2B1K3 {turn} - - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), 420, "turn independence for {fen}");
+        }
+
+        // Win-flip counterexample: a clear win stays a clear win. The
+        // term costs at most 30 per bishop, so it can never flatten or
+        // flip a decisive score; here a +1605 (ref) win with a capped
+        // bad bishop stays +1575, far above any drawish margin.
+        let board = Board::from_fen("4k3/8/8/8/8/8/1P1P1P1P/2B1K2Q w - - 0 1").unwrap();
+        let score = BasicEval.evaluate(&board);
+        assert_eq!(score, 1575, "capped bad bishop inside a clear win");
+        assert!(score >= 1000, "bad-bishop term must not flip a clear win");
+    }
+
+    #[test]
+    fn test_eval_bad_bishop_mirror_symmetry() {
+        // Color-mirrored positions must negate exactly (E7-T2):
+        // under the mirror a bishop and its own pawns flip square
+        // color together, so each side's penalty negates.
+        let fens = [
+            "4k3/8/8/8/8/8/1P6/2B1K3 w - - 0 1",
+            "4k3/8/8/8/8/8/1P1P1P1P/2B1K3 w - - 0 1",
+            "4k3/8/8/8/8/8/1P1P1P1P/4KB2 w - - 0 1",
+            "2b1k3/1p6/8/8/8/8/1P6/2B1K3 w - - 0 1",
+            // Both colors of bishop plus mixed pawn colors
+            "4k3/8/8/8/8/2P5/1P6/2B1KB2 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "bad-bishop mirror symmetry failed for {fen}"
+            );
+        }
+    }
+
+    #[test]
     fn test_eval_king_endgame_rewards_centralization() {
         // Bare kings (phase 0): the endgame table applies exactly, and
         // a centralized king must outscore a cornered one. K d4 reads

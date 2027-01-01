@@ -38,8 +38,53 @@ impl Evaluate for BasicEval {
                 }
             }
         }
-        score + bishop_pair_bonus(white_bishops, black_bishops)
+        score + bishop_pair_bonus(white_bishops, black_bishops) + bad_bishop_penalty(board)
     }
+}
+
+// Bad bishop, conservative form (experiment E7-T2, see E7-LOG.md): a
+// bishop whose own pawns sit on its color complex is restricted.
+// −10 cp per own pawn on the bishop's color, capped at 3 pawns
+// (−30 max per bishop), flat in both phases. Classic sources scale
+// −10..−20 per fixed pawn; Fruit's −50 blocked is the aggressive end
+// and is deliberately not used here. One scan counts pawns and
+// bishops per side and square color; the square color of index s is
+// (file + rank) % 2 (a1 = 0 = dark). Under the color mirror both the
+// bishop and its own pawns flip square color together, so the term
+// negates exactly.
+const BAD_BISHOP_PER_PAWN: i32 = 10;
+const BAD_BISHOP_PAWN_CAP: i32 = 3;
+
+// The White-perspective bad-bishop penalty of a position: White's
+// bishops cost the score, Black's add to it.
+fn bad_bishop_penalty(board: &Board) -> i32 {
+    // [side][square color] counts; side 0 = White, 1 = Black.
+    let mut pawns = [[0; 2]; 2];
+    let mut bishops = [[0; 2]; 2];
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece {
+            let side = match p.color {
+                Color::White => 0,
+                Color::Black => 1,
+            };
+            let color = (square % 8 + square / 8) % 2;
+            match p.kind {
+                Kind::Pawn => pawns[side][color] += 1,
+                Kind::Bishop => bishops[side][color] += 1,
+                _ => {}
+            }
+        }
+    }
+    let mut score = 0;
+    for side in 0..2 {
+        for color in 0..2 {
+            let penalty = bishops[side][color]
+                * pawns[side][color].min(BAD_BISHOP_PAWN_CAP)
+                * BAD_BISHOP_PER_PAWN;
+            score += if side == 0 { -penalty } else { penalty };
+        }
+    }
+    score
 }
 
 // Flat bonus for holding two or more bishops, in centipawns. The check
