@@ -46,17 +46,21 @@ VERDICT = {
     "E3-b-aspiration": "NO MERGE",
     "E3-c-corrhist": "REVERT per pre-registered rule",
     "E4-a-PVS": "PARK / NO-GATE standalone",
-    "E4-b-history": "PARK (master decision, docs PR #17)",
-    "E4-c-SEE": "PARK V2 (master decision, docs PR #18); V1 draft only",
+    "E4-b-history": "PARK (master decision, docs PR #17 merged c4988fe); gate complete neutral",
+    "E4-c-SEE": ("PARK reaffirmed after completed gate (merged PR #21: SF1800 42.5% vs 55.0% "
+                 "p=0.263; SF2500 23.75% vs 12.5% p=0.192; stratified combined null); V1 draft only"),
     "E4-d-futility": "MERGE WITH FIXES (fix applied)",
     "E4-e-makeunmake": "screen PASS positive; pookie timing confirmation pending",
     "E5-a-passedpawns": "REJECTED (gene A)",
-    "E5-b-drawish": "target just missed; variant screens pending",
+    "E5-b-drawish": ("target just missed (-2.3% vs -3% equal bucket); variant screens b2/b3 "
+                     "completed per merged PR #22, both FAIL target"),
     "E5-c-mopup": "NO MERGE as-is",
     "E5-a2": "screen pending in metrics.csv (results in main docs via PR #15)",
     "E5-a3": "screen pending in metrics.csv (results in main docs via PR #15)",
-    "E5-b2": "screen pending in metrics.csv",
-    "E5-b3": "screen pending in metrics.csv",
+    "E5-b2": ("FAIL pre-registered -3% equal-bucket target (-2.22%), all guard bands pass "
+              "(merged PR #22)"),
+    "E5-b3": ("target FAIL as standalone (-1.15% equal bucket); ablation answered: ~half zeroing "
+              "signatures / ~half OCB-RvM scaling (merged PR #22)"),
     "E6-b-texel": "REJECT_V2B (PR #7 master; canonical +2.207% bucket breach)",
     "E6-b2-pair29": "fallback only under amended panel (PR #9)",
     "E6-c-recognizers": "CLOSED_REJECTED (PRs #6/#14; fortress win-flip + target miss)",
@@ -183,6 +187,10 @@ def classify(row, lineno, structured_mainref_keys):
         if exp in ("E5-a2", "E5-a3"):
             extra = ("; screen results recorded in main docs via merged PR #15 "
                      "(e5-a2 140.1 +1.1%, e5-a3 142.0 +2.5% vs main 138.6) but not ledgered in metrics.csv")
+        if exp in ("E5-b2", "E5-b3"):
+            extra = ("; screen since COMPLETED per merged PR #22 — see the appended static-v1-precise "
+                     "rows for this experiment (pookie precise 6dp screen); this pending row is preserved "
+                     "as history only")
         excl(f"pending (raw: {proto})",
              f"value '{value}' is pending/non-numeric — not evidence (no unverified or pending values){extra}")
         return out
@@ -257,7 +265,18 @@ def classify(row, lineno, structured_mainref_keys):
                  "derived duplicate of another row — not an independent measurement")
             return out
         if cond == "clean":
-            incl("static-fulldev-pookie (raw: static-v1)",
+            if proto == "static-v1-precise":
+                # pookie-RUN but precise 6dp (master CPU-token screens, merged
+                # PR #22): a third protocol, separate from pookie-clean 1dp
+                # (static-v1) and from local-precise (clean-local) — never mixed.
+                incl(f"static-fulldev-pookie-precise (raw: {proto})",
+                     "static full-dev MAE on the fixed canonical dev sample (n=46,553), pookie-run "
+                     "precise 6dp screen under master CPU token — separate series from pookie-clean "
+                     "1dp (static-v1) and local-precise (clean-local); protocol-separated, never "
+                     "averaged with either",
+                     n=str(DEV_N), n_src=DEV_N_SRC)
+                return out
+            incl(f"static-fulldev-pookie (raw: {proto})",
                  "static full-dev MAE on the fixed canonical dev sample (n=46,553), pookie clean window — "
                  "primary eval-quality metric (contention-immune, identical positions for every variant)",
                  n=str(DEV_N), n_src=DEV_N_SRC)
@@ -311,6 +330,27 @@ def main():
                 warnings += 1
                 print(f"WARNING: unclassified row {i}: {r}", file=sys.stderr)
         out_rows.extend(produced)
+
+    # reference-only caveat post-pass: every INCLUDE reference-arm gate point
+    # must have a matching candidate-arm point for the same
+    # experiment/metric/campaign; if any reference-only point remains it gets a
+    # VISIBLE caveat in the reason column (never silently plotted as evidence).
+    gate_all = GATE_METRICS | GATE_EXT_METRICS
+    cand_keys = {(d["experiment"], d["metric"], d["protocol"].split(" (")[0])
+                 for d in out_rows
+                 if d["reason"].startswith("INCLUDE") and d["arm"] == "candidate"}
+    ref_only = 0
+    for d in out_rows:
+        if (d["reason"].startswith("INCLUDE") and d["arm"] == "reference"
+                and d["metric"] in gate_all):
+            key = (d["experiment"], d["metric"], d["protocol"].split(" (")[0])
+            if key not in cand_keys:
+                ref_only += 1
+                d["reason"] += ("; REFERENCE-ONLY POINT — no candidate-arm row for this "
+                                "experiment/metric/campaign in the ledger: visible caveat; "
+                                "reference-arm data only, not evidence of candidate strength")
+                print(f"CAVEAT: reference-only point {key}", file=sys.stderr)
+    print(f"reference-only caveat post-pass: {ref_only} reference-only INCLUDE point(s) flagged")
 
     fields = ["experiment", "commit", "date", "metric", "value", "n",
               "protocol", "arm", "source", "reason"]

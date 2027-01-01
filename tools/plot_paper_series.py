@@ -23,7 +23,13 @@ Sample sizes and intervals appear ONLY where raw n exists in series.csv:
   * rows without a recorded n get no interval.
 
 Points are per-experiment measurements: markers only, no interpolation lines
-between distinct variants. Stdlib only; no engine execution, no network.
+between distinct variants. Markers are NOT merge verdicts (verdicts live in
+metrics.csv review_verdict rows + CORRECTIONS.md). Stdlib only; no engine
+execution, no network.
+
+Reproducibility: the "generated" footnote timestamp comes from the
+SOURCE_DATE_EPOCH environment variable (integer epoch seconds) when set, else
+a fixed default (2027-01-01T00:00:00Z) — regeneration is byte-identical.
 
 Usage: python3 tools/plot_paper_series.py [--series experiments/paper/series.csv]
                                            [--out-dir experiments/paper]
@@ -50,6 +56,23 @@ STATIC_SE = 0.5    # documented SE over n=46,553 (BASELINE_E5.md)
 STATIC_SE_SRC = "documented SE +/-0.5 cp over n=46,553 (BASELINE_E5.md)"
 SEARCH_SE = 3.0    # documented SE 2-3 cp over n=2,000; upper bound drawn (BASELINE_E4.md A4)
 SEARCH_SE_SRC = "documented SE 2-3 cp over n=2,000, upper bound drawn (BASELINE_E4.md section A4)"
+
+# Reproducible generation timestamp: SOURCE_DATE_EPOCH (integer epoch seconds)
+# if set in the environment, else this fixed default (2027-01-01T00:00:00Z).
+# Regeneration is byte-identical across runs and machines.
+DEFAULT_SOURCE_DATE_EPOCH = 1798761600  # 2027-01-01T00:00:00Z
+
+
+def generation_timestamp():
+    raw = os.environ.get("SOURCE_DATE_EPOCH")
+    if raw is not None and raw.strip() != "":
+        try:
+            epoch = int(raw)
+        except ValueError:
+            raise SystemExit(f"SOURCE_DATE_EPOCH must be integer epoch seconds, got {raw!r}")
+    else:
+        epoch = DEFAULT_SOURCE_DATE_EPOCH
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def esc(s):
@@ -278,8 +301,9 @@ def build_plot(rows, family, out_path, title, subtitle, ylabel, ref_exp=None, re
             "Winrate vs SF19 UCI_Elo 1800/2500, @200ms movetime book-exit paired gates with Syzygy TB adjudication (self-contained same-session A/B).",
             "Arms are separate series and never mixed; fixed-depth fastgate rows are EXCLUDED from this plot (protocol separation, see series.csv reasons).",
             "Intervals: Wilson 95% computed only where raw n is recorded in series.csv (row notes / protocol tag / protocol documentation); no interval where n is absent.",
-            "Reference arm = fresh main reference block in the same session (session variance 50.0-55.0% @1800 documented in PAPER_NOTES.md F3). Markers only: no interpolation between distinct variants.",
-            f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} · stdlib-only tools/plot_paper_series.py",
+            "Reference arm = fresh main reference block in the same session (observed same-session main-reference @1800 range 49.4-55.6% across ledger gate sessions; PAPER_NOTES.md F3). Markers only: no interpolation between distinct variants.",
+            "Markers are per-experiment measurements, NOT merge verdicts — merge/park/reject decisions live in metrics.csv review_verdict rows + CORRECTIONS.md; reference-arm markers are same-session main reference blocks, not evidence of candidate strength.",
+            f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {generation_timestamp()} · stdlib-only tools/plot_paper_series.py",
         ]
         all_series = series
         legend_h = 22 + 20 * len(all_series)
@@ -310,13 +334,15 @@ def build_plot(rows, family, out_path, title, subtitle, ylabel, ref_exp=None, re
                 "Primary eval-quality metric: static full-dev MAE vs lichess cloud-eval labels on the fixed canonical dev sample (n=46,553, md5 c69bf273…), identical positions for every variant.",
                 "Pookie-clean and local-precise (6dp) measurements are separate series and never averaged; sealed heldout rows are excluded (no sealed data in the paper series).",
                 f"Intervals: {STATIC_SE_SRC}; drawn only where raw n is recorded. Markers only: no interpolation between distinct variants.",
-                f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} · stdlib-only tools/plot_paper_series.py",
+                "Markers are per-experiment measurements, NOT merge verdicts — merge/park/reject decisions live in metrics.csv review_verdict rows + CORRECTIONS.md.",
+                f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {generation_timestamp()} · stdlib-only tools/plot_paper_series.py",
             ]
         else:
             foot = [
                 "Medium-loop metric: search-eval MAE @200ms movetime, first 2000 dev positions, reset-per-position (tc200-se2000). Legacy 50ms and no-reset auxiliary rows are excluded (protocol separation).",
                 f"Intervals: {SEARCH_SE_SRC}; drawn only where raw n is recorded. Markers only: no interpolation between distinct variants.",
-                f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} · stdlib-only tools/plot_paper_series.py",
+                "Markers are per-experiment measurements, NOT merge verdicts — merge/park/reject decisions live in metrics.csv review_verdict rows + CORRECTIONS.md.",
+                f"Source: {os.path.basename(CURRENT_SERIES)} (INCLUDE rows only) · generated {generation_timestamp()} · stdlib-only tools/plot_paper_series.py",
             ]
         legend_h = 22 + 20 * len(series)
         W = 1180

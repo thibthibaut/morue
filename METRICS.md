@@ -92,3 +92,21 @@ see rule 4 above and CORRECTIONS.md for the correction history).
   time series (static/search MAE over time; winrate vs SF level per experiment,
   candidate and reference arms) as CSV or Markdown — run from the repo root:
   `python3 tools/paper_series.py --format md` (see its header for options).
+- **paper-figure toolchain** (PR #23, stdlib-only, two steps): 
+  `tools/build_paper_series.py` classifies every ledger row INCLUDE/EXCLUDE
+  with an explicit reason into `experiments/paper/series.csv` (protocol- and
+  arm-separated; fixed-depth fastgates never mixed with @200ms movetime gates;
+  candidate/reference arms always separate rows; pookie-clean 1dp,
+  pookie-run precise 6dp (`static-v1-precise`), and local-precise (`clean-local`)
+  static measurements are three separate series; a reference-only INCLUDE point
+  gets a visible REFERENCE-ONLY caveat). Then `tools/plot_paper_series.py` emits
+  the three SVG plots (`experiments/paper/plot_static_fulldev_mae.svg`,
+  `plot_search_mae_200ms.svg`, `plot_winrate_vs_sf1800_sf2500.svg`) with an XML
+  self-check on every output; intervals only where raw n exists (Wilson 95% for
+  winrates; documented SE bands for MAE). Regenerate from the repo root:
+  `python3 tools/build_paper_series.py && python3 tools/plot_paper_series.py`.
+  The SVG "generated" footnote timestamp is reproducible via the
+  `SOURCE_DATE_EPOCH` environment variable (integer epoch seconds; fixed default
+  2027-01-01T00:00:00Z when unset), so regeneration is byte-identical. Markers
+  are per-experiment measurements, not merge verdicts (verdicts live in
+  `review_verdict` rows + `CORRECTIONS.md`).
