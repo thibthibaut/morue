@@ -74,3 +74,7 @@ E3-b-aspiration,e3-b,2027-01-01,gate_combined_200ms,35.6,tc200-bookexit-combined
 E5-a-passedpawns,e5-a,2027-01-01,static_mae_dev,144.6,static-v1,clean,vs main 138.6; +4.3% FAIL guard; endgame bucket 170.7 vs 158.4 REGRESSED; variants e5-a2/e5-a3 requested
 E5-a-passedpawns,e5-a,2027-01-01,search_mae_200ms,105.9,tc200-se2000,clean,vs main 101.2; +4.6% FAIL A4 band; rho 0.444 vs 0.450
 E5-b-drawish,e5-b,2027-01-01,static_mae_dev,136.5,static-v1,clean,vs main 138.6; -1.5%; equal 104.8 vs 107.3 (-2.3%, target -3% just missed); endgame 151.9 vs 158.4 (-4.1%); all other buckets flat-to-better; variants e5-b2/e5-b3 requested
+E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth5_bookexits,49.0,depth5-fastgate-n100,clean-local,main scored 51.0; E2C 49.0; neutral (SE~5pp)
+E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth5_endgame,50.5,depth5-fastgate-n104,clean-local,main scored 49.5; E2C 50.5; neutral
+E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth7_endgame,51.4,depth7-fastgate-n104,clean-local,main scored 48.6; E2C 51.4 (+2.9pp, p~0.56); directionally positive
+E2-c-revival,e2-c-revival,2027-01-01,search_mae_200ms,101.2,tc200-se2000,clean,guard PASS: rho 0.454 vs 0.450, sign 0.868 vs 0.861, MAE identical
