@@ -1495,6 +1495,412 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 2435, "cap boundary eval");
     }
 
+    // ---- E6-c endgame recognizers (KQKP / KBNK / fortress) ----
+
+    // KQKP win bonus, in-box case. Hand-computed base of
+    // `8/8/8/3Q4/8/4K3/p7/k7 w - - 0 1` (WK e3, WQ d5, BK a1, BP a2),
+    // phase 900: K e3 reads index 44: (MG -20*900 + EG 5*1500)/2400
+    // = -4; k a1 reads index 0: -11; Q d5 reads index 27: 905;
+    // p a2 reads index 8: 150. Base = 901 - 139 = 762. K e3 is
+    // |df|=4, |dr|=2 from the promotion square a1: inside the win
+    // box, so the attacker (White) gets +KQKP_WIN_BONUS (50).
+    // Oracle ground truth for this placement: attacker win.
+    #[test]
+    fn test_eval_kqkp_win_bonus_in_box() {
+        let board = Board::from_fen("8/8/8/3Q4/8/4K3/p7/k7 w - - 0 1").unwrap();
+        assert_eq!(
+            kqkp_win_bonus_side(&board, &census(&board)),
+            Some(Color::White),
+            "attacking king inside the win box: bonus applies"
+        );
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            762 + KQKP_WIN_BONUS,
+            "base 762 plus the win bonus"
+        );
+
+        // h-file side of the box: K d3 is |df|=4, |dr|=2 from h1.
+        // Hand-computed base of `8/8/8/8/3Q4/3K4/7p/7k w - - 0 1`
+        // (WK d3, WQ d4, BK h1, BP h2): K d3 reads index 43:
+        // (MG -20*900 + EG 5*1500)/2400 = -4; k h1 reads index 7: -11;
+        // Q d4 reads index 35: 905; p h2 reads index 15: 150.
+        // Base = 901 - 139 = 762, plus the bonus.
+        let board = Board::from_fen("8/8/8/8/3Q4/3K4/7p/7k w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), Some(Color::White));
+        assert_eq!(BasicEval.evaluate(&board), 762 + KQKP_WIN_BONUS);
+    }
+
+    // Outside the box there is no term: the eval keeps the full
+    // material score. Hand-computed base of
+    // `7K/8/8/8/2Q5/8/p7/k7 w - - 0 1` (WK h8, WQ c4, BK a1, BP a2):
+    // K h8 reads index 7: -11; k a1: -11; Q c4 reads index 34: 905;
+    // p a2: 150. Base = 894 - 139 = 755. K h8 is |df|=7 from a1:
+    // outside the box. Oracle ground truth: this placement is a
+    // true draw — and it keeps its full eval (no unsafe cap).
+    #[test]
+    fn test_eval_kqkp_no_bonus_outside_box() {
+        let board = Board::from_fen("7K/8/8/8/2Q5/8/p7/k7 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None);
+        assert_eq!(BasicEval.evaluate(&board), 755, "outside the box: base eval kept");
+
+        // Wikipedia stalemate-line end position (oracle-verified
+        // draw): Q b3, K h8 far. Hand-computed base: Q b3 reads
+        // index 41: 905; rest as above -> 755, no bonus.
+        let board = Board::from_fen("7K/8/8/8/8/1Q6/p7/k7 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None);
+        assert_eq!(BasicEval.evaluate(&board), 755, "verified draw keeps full eval");
+    }
+
+    // The bonus is additive on the favored side only: mirror symmetry
+    // and turn independence hold, and the sign never flips.
+    #[test]
+    fn test_eval_kqkp_bonus_mirror_turn_and_sign() {
+        let fen = "8/8/8/3Q4/8/4K3/p7/k7 w - - 0 1";
+        let board = Board::from_fen(fen).unwrap();
+        let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+        let score = BasicEval.evaluate(&board);
+        assert_eq!(score, 762 + KQKP_WIN_BONUS);
+        assert_eq!(
+            BasicEval.evaluate(&mirrored),
+            -score,
+            "color mirror must negate the bonused eval"
+        );
+        assert!(score > 0, "White attacker: score stays positive");
+        let other_turn = fen.replacen(" w ", " b ", 1);
+        let board_b = Board::from_fen(&other_turn).unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            BasicEval.evaluate(&board_b),
+            "turn independence"
+        );
+        // Black-attacker mirror stays negative
+        assert!(BasicEval.evaluate(&mirrored) < 0, "Black attacker: score stays negative");
+    }
+
+    // A genuine win is never hidden: the in-box position
+    // `8/8/8/8/8/1K6/p2Q4/k7 w - - 0 1` (WK b3 in the box, WQ d2,
+    // BK a1, BP a2) is mate in one (Qxa2#), and the search must find
+    // it. Hand-computed base: K b3 reads index 41: (MG -20*900)/2400
+    // = -7; k a1: -11; Q d2 reads index 51: 900; p a2: 150.
+    // Base = 893 - 139 = 754, plus the bonus (b3 is |df|=1, |dr|=2
+    // from a1: inside the box).
+    #[test]
+    fn test_eval_kqkp_genuine_win_not_hidden() {
+        let board = Board::from_fen("8/8/8/8/8/1K6/p2Q4/k7 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), Some(Color::White));
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            754 + KQKP_WIN_BONUS,
+            "base 754 plus the win bonus"
+        );
+        let result = search(&board, &BasicEval, 2, None, None);
+        assert_eq!(
+            result.best_move,
+            Some(find_move(&board, 11, 8, None)), // d2a2
+            "search must find Qxa2#"
+        );
+        assert_eq!(result.score, MATE_SCORE - 1, "mate lands at ply 1");
+    }
+
+    // Signature and file gates: center/knight pawn files and pawns
+    // not on the 7th rank get no term. Hand-computed bases:
+    // `7K/8/8/Q7/8/8/3p4/3k4 w - - 0 1` (center pawn d2): K h8: -11;
+    // k d1 reads index 3: (MG -50*900)/2400 = -18; Q a5 reads index
+    // 24: 895; p d2 reads index 11: 150. Base = 884 - 132 = 752.
+    // `7K/8/8/Q7/8/8/1p6/1k6 w - - 0 1` (knight pawn b2): k b1 reads
+    // index 1: (MG -40*900)/2400 = -15; rest as above but p b2 reads
+    // index 9: 150. Base = 884 - 135 = 749.
+    // `7K/8/8/8/2Q5/p7/8/k7 w - - 0 1` (pawn a3, not 7th): Q c4: 905;
+    // p a3 reads index 16: 110; kings -11 each. Base = 894 - 99 = 795.
+    #[test]
+    fn test_eval_kqkp_bonus_gates() {
+        let board = Board::from_fen("7K/8/8/Q7/8/8/3p4/3k4 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None, "center pawn file");
+        assert_eq!(BasicEval.evaluate(&board), 752);
+
+        let board = Board::from_fen("7K/8/8/Q7/8/8/1p6/1k6 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None, "knight pawn file");
+        assert_eq!(BasicEval.evaluate(&board), 749);
+
+        let board = Board::from_fen("7K/8/8/8/2Q5/p7/8/k7 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None, "pawn not on 7th");
+        assert_eq!(BasicEval.evaluate(&board), 795);
+
+        // Five pieces (extra white pawn): no term.
+        let board = Board::from_fen("7K/8/8/8/2Q5/4P3/p7/k7 w - - 0 1").unwrap();
+        assert_eq!(kqkp_win_bonus_side(&board, &census(&board)), None, "five pieces");
+    }
+
+    // Exhaustive pin of the published KBNK corner-distance table
+    // (chessprogramming.org "KBNK Endgame", Gerd Isenberg): Manhattan
+    // distance of the lone king to the closest corner of the bishop's
+    // square color. Tables are written rank 8 first, as published;
+    // light-squared bishop zeros at a8/h1, dark-squared at a1/h8.
+    #[test]
+    fn test_kbnk_distance_table_full_pin() {
+        const LIGHT: [i32; 64] = [
+            0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7, 6, 2, 3, 4, 5, 6, 7, 6, 5, 3, 4, 5, 6, 7, 6,
+            5, 4, 4, 5, 6, 7, 6, 5, 4, 3, 5, 6, 7, 6, 5, 4, 3, 2, 6, 7, 6, 5, 4, 3, 2, 1, 7, 6, 5, 4,
+            3, 2, 1, 0,
+        ];
+        const DARK: [i32; 64] = [
+            7, 6, 5, 4, 3, 2, 1, 0, 6, 7, 6, 5, 4, 3, 2, 1, 5, 6, 7, 6, 5, 4, 3, 2, 4, 5, 6, 7, 6, 5,
+            4, 3, 3, 4, 5, 6, 7, 6, 5, 4, 2, 3, 4, 5, 6, 7, 6, 5, 1, 2, 3, 4, 5, 6, 7, 6, 0, 1, 2, 3,
+            4, 5, 6, 7,
+        ];
+        for bishop_sq in 0..64 {
+            // a1 (file 0 + rank 0 = 0, even) is a dark square
+            let dark = (bishop_sq % 8 + bishop_sq / 8) % 2 == 0;
+            let table = if dark { &DARK } else { &LIGHT };
+            for king_sq in 0..64 {
+                // Published tables are rank 8 first; board squares are
+                // rank 1 first (a1 = 0)
+                let row = 7 - king_sq / 8;
+                let expected = table[(row * 8 + king_sq % 8) as usize];
+                assert_eq!(
+                    kbnk_distance(bishop_sq, king_sq),
+                    expected,
+                    "corner distance mismatch: bishop {bishop_sq} king {king_sq}"
+                );
+            }
+        }
+    }
+
+    // KBNK eval-level pins. Hand-computed base of
+    // `7k/8/8/3N4/3K4/1B6/8/8 w - - 0 1` (WK d4, WN d5, WB b3, BK h8),
+    // phase 650 (N+B): K d4 reads index 35:
+    // (MG -40*650 + EG 10*1750)/2400 = -3; k h8 reads index 63:
+    // (MG 20*650)/2400 = 5; N d5 reads index 27: 320 + 20 = 340;
+    // B b3 reads index 41: 330 + 10 = 340. Total 677 - 5 = 672.
+    // Bishop b3 is light-squared (file 1 + rank 2 = 3, odd); k h8 is
+    // Manhattan 7 from both light corners (a8, h1): distance 7, the
+    // maximum, so the scale is (8-7)/8 = 1/8 and 672/8 = 84.
+    #[test]
+    fn test_eval_kbnk_scale_and_gradient() {
+        let board = Board::from_fen("7k/8/8/3N4/3K4/1B6/8/8 w - - 0 1").unwrap();
+        assert_eq!(
+            kbnk_corner_distance(&board, &census(&board)),
+            Some((Color::White, 7)),
+            "light bishop, king in the wrong (dark) corner: distance 7"
+        );
+        assert_eq!(BasicEval.evaluate(&board), 84, "672 scaled by 1/8");
+
+        // Same material, king in the CORRECT corner (a8, distance 0):
+        // scale 8/8 = 1, full eval. Hand-computed base: k a8 reads
+        // index 56: (MG 20*650)/2400 = 5, so the total is again 672.
+        let board = Board::from_fen("k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1").unwrap();
+        assert_eq!(kbnk_corner_distance(&board, &census(&board)), Some((Color::White, 0)));
+        assert_eq!(BasicEval.evaluate(&board), 672, "correct corner: unscaled");
+        // The gradient must prefer the correct corner
+        let wrong = BasicEval::evaluate(&BasicEval, &Board::from_fen("7k/8/8/3N4/3K4/1B6/8/8 w - - 0 1").unwrap());
+        let right = BasicEval::evaluate(&BasicEval, &Board::from_fen("k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1").unwrap());
+        assert!(right > wrong, "eval must prefer driving the king to the correct corner");
+    }
+
+    // WIN-FLIP COUNTEREXAMPLE: KBNK with the defending king at maximum
+    // distance in the WRONG corner must still evaluate as a clear win
+    // for the attacker — the scale never reaches zero. Hand-computed
+    // base of `8/8/8/3N4/3K4/1B6/8/k7 w - - 0 1` (BK a1): k a1 reads
+    // index 0: (MG -30*650)/2400 = -8; the rest as above:
+    // total 677 + 8 = 685; scaled 685/8 = 85 (truncating).
+    #[test]
+    fn test_eval_kbnk_wrong_corner_still_winning() {
+        let board = Board::from_fen("8/8/8/3N4/3K4/1B6/8/k7 w - - 0 1").unwrap();
+        assert_eq!(kbnk_corner_distance(&board, &census(&board)), Some((Color::White, 7)));
+        let score = BasicEval.evaluate(&board);
+        assert_eq!(score, 85, "685 scaled by 1/8, truncating");
+        assert!(score > 0, "a KBNK win must never be zeroed or flipped");
+    }
+
+    // Signature gates: KBNK plus a pawn, and KB vs K without the
+    // knight, must not be scaled. Hand-computed base of
+    // `7k/8/8/8/3K4/1B6/8/8 w - - 0 1` (KB vs K, phase 330):
+    // K d4 reads index 35: (MG -40*330 + EG 10*2070)/2400 = 3;
+    // k h8 reads index 63: (MG 20*330)/2400 = 2; B b3: 340.
+    // Total 343 - 2 = 341.
+    #[test]
+    fn test_eval_kbnk_signature_gates() {
+        let board = Board::from_fen("7k/8/8/8/3K4/1B6/8/8 w - - 0 1").unwrap();
+        assert_eq!(kbnk_corner_distance(&board, &census(&board)), None, "KB vs K");
+        assert_eq!(BasicEval.evaluate(&board), 341, "KB vs K is not scaled");
+
+        // KBNK plus a white pawn (5 pieces). Hand-computed base of
+        // `7k/8/8/3N4/3K4/1B6/4P3/8 w - - 0 1` (phase 650):
+        // K d4: -3; k h8: 5; N d5: 340; B b3: 340;
+        // P e2 reads index 52 (row 6, col 4 = -20): 100 - 20 = 80.
+        // Total 757 - 5 = 752.
+        let board = Board::from_fen("7k/8/8/3N4/3K4/1B6/4P3/8 w - - 0 1").unwrap();
+        assert_eq!(kbnk_corner_distance(&board, &census(&board)), None, "KBNK + pawn");
+        assert_eq!(BasicEval.evaluate(&board), 752, "KBNK + pawn is not scaled");
+    }
+
+    // Fortress/blockage: the published ram-fence sample
+    // (chessprogramming.org "Blockage Detection",
+    // `4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - -`) is a draw although
+    // White is two pawns up. Hand-computed base (phase 0, endgame
+    // king table exactly): K d2 reads index 51: 0; k e8 reads
+    // index 60: 0; white pawns e6/d5/f5/b4/h4/f3 read indices
+    // 20/27/29/33/39/45: 130+125+110+100+100+90 = 655; black pawns
+    // d6/f6/b5/h5 read indices 43/45/33/39: 100+90+100+100 = 390.
+    // Total 655 - 390 = 265, capped to 0 by the recognizer.
+    #[test]
+    fn test_eval_fortress_published_sample_capped() {
+        let fen = "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1";
+        let board = Board::from_fen(fen).unwrap();
+        assert!(ram_fence_blocked(&board, Color::White), "published sample must block");
+        assert_eq!(
+            fortress_blocked_side(&board, &census(&board)),
+            Some(Color::White),
+            "White is two pawns up and blocked"
+        );
+        assert_eq!(BasicEval.evaluate(&board), 0, "blocked advantage capped from 265");
+
+        // Color mirror: Black is the advantaged, blocked side
+        let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+        assert!(ram_fence_blocked(&mirrored, Color::Black), "mirror must block for Black");
+        assert_eq!(
+            fortress_blocked_side(&mirrored, &census(&mirrored)),
+            Some(Color::Black)
+        );
+        assert_eq!(BasicEval.evaluate(&mirrored), 0, "mirrored sample capped");
+    }
+
+    // WIN-FLIP COUNTEREXAMPLE: the same idea with a gap in the fence
+    // (e-file open) must NOT be capped — the flood breaks through.
+    // Hand-computed base of `7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1`
+    // (WK a1, BK h8, white pawns a4-d4, black pawns a5-c5), phase 0:
+    // kings read 0; white pawns a4/b4/c4/d4 read indices 32/33/34/35:
+    // 100+100+100+120 = 420; black pawns a5/b5/c5 read 32/33/34:
+    // 100+100+100 = 300. Total 420 - 300 = 120.
+    #[test]
+    fn test_eval_fortress_gap_not_capped() {
+        let board = Board::from_fen("7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1").unwrap();
+        assert!(!ram_fence_blocked(&board, Color::White), "open e-file: flood breaks through");
+        assert_eq!(fortress_blocked_side(&board, &census(&board)), None);
+        assert_eq!(BasicEval.evaluate(&board), 120, "penetrable fence: eval stays full");
+    }
+
+    // Mutation-check target for the published "at least three rams"
+    // precondition: this position has a complete fence built from a
+    // single ram plus defender pawn attacks, so removing the >= 3 rams
+    // check makes the recognizer fire here and this test fail.
+    // Black is a pawn up (8 vs 7) and is the advancing side.
+    #[test]
+    fn test_eval_fortress_requires_three_rams() {
+        let board = Board::from_fen("7k/pppppp2/8/p6p/PPPPPPP1/8/8/K7 w - - 0 1").unwrap();
+        assert!(
+            !ram_fence_blocked(&board, Color::Black),
+            "only one ram: the published >= 3 precondition must block the claim"
+        );
+        assert_eq!(fortress_blocked_side(&board, &census(&board)), None);
+    }
+
+    // Gate: the recognizer only fires in pure pawn endgames.
+    #[test]
+    fn test_eval_fortress_pawn_endgame_gate() {
+        let board =
+            Board::from_fen("4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/R7 w - - 0 1").unwrap();
+        assert_eq!(
+            fortress_blocked_side(&board, &census(&board)),
+            None,
+            "a rook on the board disables the recognizer"
+        );
+        // Equal pawn counts: no advantage to scale
+        let board = Board::from_fen("7k/8/8/pppppppp/PPPPPPPP/8/8/K7 w - - 0 1").unwrap();
+        assert_eq!(fortress_blocked_side(&board, &census(&board)), None, "equal pawns");
+    }
+
+    // Direct pins of the three advantage-helper contracts — the
+    // structural win-flip guards. Each helper must (a) leave scores
+    // that favor the OTHER side untouched, (b) never flip the sign of
+    // the score, and (c) be exactly odd-symmetric under color mirror
+    // (add_advantage(s, White, b) == -add_advantage(-s, Black, b),
+    // same for cap/scale), which is what keeps the eval
+    // mirror-symmetric.
+    #[test]
+    fn test_eval_recognizer_helper_contracts() {
+        // add_advantage: bonus only onto an already-favored side.
+        assert_eq!(add_advantage(100, Color::White, 50), 150);
+        assert_eq!(add_advantage(-100, Color::Black, 50), -150);
+        assert_eq!(add_advantage(-100, Color::White, 50), -100, "score favors Black: untouched");
+        assert_eq!(add_advantage(100, Color::Black, 50), 100, "score favors White: untouched");
+        assert_eq!(add_advantage(0, Color::White, 50), 0, "zero score: untouched (no sign flip)");
+        assert_eq!(add_advantage(0, Color::Black, 50), 0, "zero score: untouched (no sign flip)");
+        for s in [-300, -1, 0, 1, 300] {
+            assert_eq!(
+                add_advantage(s, Color::White, 50),
+                -add_advantage(-s, Color::Black, 50),
+                "add_advantage must be odd-symmetric"
+            );
+        }
+
+        // cap_advantage: reduces one side's advantage to the cap,
+        // never increases |score|, never touches the other side.
+        assert_eq!(cap_advantage(265, Color::White, 0), 0);
+        assert_eq!(cap_advantage(-265, Color::Black, 0), 0);
+        assert_eq!(cap_advantage(-265, Color::White, 0), -265, "favors Black: untouched");
+        assert_eq!(cap_advantage(265, Color::Black, 0), 265, "favors White: untouched");
+        assert_eq!(cap_advantage(100, Color::White, 100), 100, "already at cap: unchanged");
+        assert_eq!(cap_advantage(-50, Color::Black, 100), -50, "within cap: unchanged");
+        for s in [-300, -1, 0, 1, 300] {
+            assert_eq!(
+                cap_advantage(s, Color::White, 120),
+                -cap_advantage(-s, Color::Black, 120),
+                "cap_advantage must be odd-symmetric"
+            );
+        }
+
+        // scale_advantage: shrinks the favored side's advantage by the
+        // corner-distance factor, never to zero (d <= 7 < base), never
+        // touching the other side's favor.
+        assert_eq!(scale_advantage(672, Color::White, 0), 672, "at the correct corner: full");
+        assert_eq!(scale_advantage(672, Color::White, 7), 84, "farthest corner: 672/8");
+        assert_eq!(scale_advantage(-672, Color::Black, 7), -84);
+        assert_eq!(scale_advantage(-672, Color::White, 7), -672, "favors Black: untouched");
+        assert_eq!(scale_advantage(672, Color::Black, 7), 672, "favors White: untouched");
+        assert!(scale_advantage(672, Color::White, 7) > 0, "never reaches zero");
+        for s in [-300, -1, 1, 300] {
+            for d in 0..8 {
+                assert_eq!(
+                    scale_advantage(s, Color::White, d),
+                    -scale_advantage(-s, Color::Black, d),
+                    "scale_advantage must be odd-symmetric"
+                );
+            }
+        }
+    }
+
+    // Mirror symmetry and turn independence of every recognizer.
+    #[test]
+    fn test_eval_recognizers_mirror_symmetry_and_turn_independence() {
+        let fens = [
+            "7K/8/8/8/2Q5/8/p7/k7 w - - 0 1",             // KQKP outside box (no term)
+            "8/8/8/3Q4/8/4K3/p7/k7 w - - 0 1",             // KQKP inside win box (bonus)
+            "8/8/8/8/8/1K6/p2Q4/k7 w - - 0 1",             // KQKP in box, mate in 1
+            "7k/8/8/3N4/3K4/1B6/8/8 w - - 0 1",            // KBNK wrong corner
+            "k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1",            // KBNK correct corner
+            "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1", // fortress sample
+            "7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1",          // fortress gap
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "recognizer mirror symmetry failed for {fen}"
+            );
+            // Turn independence: the eval ignores the side to move
+            let other_turn = fen.replacen(" w ", " b ", 1);
+            let board_b = Board::from_fen(&other_turn).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                BasicEval.evaluate(&board_b),
+                "recognizer turn independence failed for {fen}"
+            );
+        }
+    }
+
     // ---- Search ----
 
     #[test]
