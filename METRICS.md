@@ -39,3 +39,56 @@ a row; append a new one with its protocol tag.
    opponent levels).
 4. Every merge to main appends its panel row(s) to metrics.csv in the
    same commit.
+
+## metrics.csv schema (as built — documented 2027-01-01, correction pass)
+
+The file's actual columns are:
+`experiment,commit,date,metric,value,protocol,conditions,notes`
+(one row per (experiment, metric, protocol); append new rows, never overwrite —
+see rule 4 above and CORRECTIONS.md for the correction history).
+
+- **experiment**: ledger ID (e.g. `E3-a-LMR`, `main-pre-E3`, `main-reference`,
+  `pre-H1-slowloop-baseline`). **commit**: the measured source's hash when
+  pinned by evidence (log HEAD stamp, PR #12 fixed hash, origin head verified
+  against notes), otherwise the branch name (branch heads move — consult git
+  history; see CORRECTIONS.md open item O-2).
+- **date**: measurement date. Convention proposal (open item O-3): pookie-local
+  date of the measurement; midnight-spanning campaigns are dated by completion.
+- **value**: numeric where possible. **Gate and fastgate metrics record the
+  CANDIDATE arm's winrate (%)**; the self-contained reference arm goes in notes
+  (`vs main X%`) and, going forward, in a companion `<metric>_mainref` row.
+  `tools/fastgate.sh` prints the **A arm's** score — when A=reference the
+  candidate value is the complement (100 − printed). Legacy non-numeric values
+  (`pending`, ranges like `1.7-2.9x`, verdicts, `-`) are retained for history;
+  plotting tools skip them (`tools/paper_series.py`).
+- **protocol**: free-text tag (e.g. `static-v1`, `tc200-se2000`,
+  `tc200-se2000-noreset`, `tc200-bookexit`, `tc200-bookexit-80g`,
+  `tc200-bookexit-combined`, `tc100-startpos`, `tc100-bookexit`,
+  `depth8-bench`, `depth6-bench`, `depth7-bench-bestof5`, `depth5-fastgate-n100`,
+  `fastgate-bookexit-n100`, `fastgate-endgame-n104`, `fastgate-combined-n204`).
+  `static-v1-subsample-tuned` on the legacy E6-b row denotes "binary tuned on
+  the 3000-position subsample, measured on full dev".
+- **conditions**: `clean` (verified/exclusive-window pookie run), `contested`
+  (known CPU contention — lower bound), `clean-local` (local Mac run;
+  fixed-depth/static measurements are deterministic so load affects wall-clock
+  only), `noisy-local` (wall-clock-sensitive local timing), `derived`, `-`.
+- **notes**: free text; **must cite the source log/file for the number**.
+  Fields containing commas are RFC-4180 double-quoted — always parse with a
+  real CSV reader. `CORRECTION <id>` markers point to CORRECTIONS.md.
+- **metric names**: panel metrics per the table above, plus bucket variants
+  (`static_mae_dev_equal_bucket`, `static_mae_dev_endgame_bucket`,
+  `static_mae_dev_100_500_bucket_local`), search variants (`*_noreset`),
+  gate variants (`gate_ext_*`, `gate_pooled_*`, `gate_combined_*`, `*_mainref`),
+  curve rows (`timecurve_*`, `ratingcurve_*`), fastgate rows (`fastgate_*`),
+  local precise screens (`*_local`, 6-decimal values), and qualitative audit
+  rows (`review_verdict`, `allocation_audit`).
+- **build profile**: all rows are `release-default` (decision in EXPERIMENTS.md
+  §Build-profile: LTO/target-cpu variants were a wash); there is no separate
+  build column — build changes would be new protocol tags + a re-baseline.
+- **precision**: pookie screens record values as logged (typically 1 decimal);
+  master/prescore local screens record 6 decimals; notes state which. Rounded
+  canonical values stay comparable across precisions.
+- **plotting**: `tools/paper_series.py` reads this file and emits the paper's
+  time series (static/search MAE over time; winrate vs SF level per experiment,
+  candidate and reference arms) as CSV or Markdown — run from the repo root:
+  `python3 tools/paper_series.py --format md` (see its header for options).

@@ -211,12 +211,12 @@ Key findings:
     95% CI [26.3, 55.4]) vs H1 **61.2%** ([45.8, 74.7]), +21.3pp,
     z=1.90, p=0.057
   - vs SF Elo 1800, pooled 60 games: 39.2% vs 49.2%, +10.0pp, p=0.27
-  - vs SF Elo 2500, 20 games: 7.5% vs 25.0%, +17.5pp, p=0.13
+  - ~~vs SF Elo 2500, 20 games: 7.5% vs 25.0%, +17.5pp, p=0.13~~ **CORRECTION (2027-01-01, CORRECTIONS.md C-08 / audit A-2):** pookie `~/hl-logs/h1_slowloop.log` records H1 vs SF2500 = **0.5/20 = 2.5%** (−5.0pp vs the 7.5% baseline); the 25.0% above was H1's first-20 @1800 score in the same log (transposition). No other log contains an H1 @2500 run.
   - (the first 20 games @1800 had shown H1 −12.5pp — an outlier
     batch that the extended sample reversed; n=20 winrates are very
     noisy)
   - Conclusion: no statistically significant regression in any
-    comparison; point estimates favor H1 in 3 of 4, including the
+    comparison; point estimates favor H1 in ~~3 of 4~~ **2 of 4** per the pookie logs (extended 40g @1800 and pooled 60g @1800 favor H1; first-20 @1800 and @2500 favor baseline — CORRECTIONS.md C-08), including the
     largest sample. Ship rule satisfied; H1 stays merged. Caveat:
     samples remain small (wide CIs) — read as "no evidence of
     regression, weak evidence of improvement"; use 40+ games for
@@ -507,6 +507,21 @@ Full notes: subagent scratchpad morue-perf-findings.md; repro dirs
 | A1 | 2026-12 | c926baa | TT+killers+null-move+draws | n/a | n/a | n/a | fixed-depth 50% A/B | kept (efficiency) |
 | E0 | 2026-12-31 | 7484ecb | baseline BasicEval | **140.3** | 139.6 | 160.5 | not measured | baseline |
 | E1 | 2026-12-31 | 8f609a2 | 3-hypothesis parallel batch (H1 tapered king / H2 passed pawn / H3 bishop pair) | sealed | 138.5 (H1) | 158.3 (H1) | baseline running (Elo ladder) | all 3 REJECT under pre-registered rule; H1 strongest, zero regressions — merge pending review + criteria decision |
+| E2-a | 2026-12-31 | 32e4ae1 | bishop pair +40 | 139.2 (spot-check) | 138.6 | n/a | @100ms book-exit: 40.0% vs main 45.0% (p=0.651); @2500 16.2% vs 6.2% (p=0.157, contested window) | MERGED (main 0086ee3); no significant regression |
+| E2-b/c/d | 2026-12-31 | f606450+diffs | pawn shield / doubled+isolated / rook files | n/a | 138.8 / **137.6** / 138.7 | n/a | not gated | revert per pre-registered rule (bars over-strict); E2-c revived 2027-01-01 (row below) |
+| E3-perf | 2026-12-31 | 10a2b2c | quiescence reorder + captures-only gen (variant C) | n/a | n/a (search only) | n/a | @100ms: 43.8% vs 47.5% (p=0.736); @2500 13.8% vs 18.8% (p=0.544) | MERGED (main e8c77df); nps 1.7–2.9×, byte-exact fixed-depth identity |
+| E3-a LMR | 2026-12-31→2027-01-01 | 71b93cd | late move reductions (−54.1% nodes @d8) | n/a | n/a (search only) | n/a | combined n=240/arm: 35.6% vs 36.0% (−0.4pp, p~0.92; corrected 2027-01-01, CORRECTIONS.md C-03) | NO MERGE; branch preserved for combinations |
+| E3-b aspiration | 2026-12-31→2027-01-01 | c34baeb | root aspiration windows (−12.52% nodes, byte-identical scores) | n/a | n/a (search only) | n/a | combined: 35.6% vs 34.4% (+1.3pp, p=0.774) | NO MERGE; branch preserved |
+| E3-c corrhist | 2026-12-31 | 7f151c9 | correction histories (+20–30% node headwind) | n/a | n/a (search only) | n/a | screen 102.2 vs 101.2 (target −3% MISSED); noreset aux 104.9 | REVERT per pre-registered rule; branch preserved |
+| E4-a…e | 2026-12-31→2027-01-01 | branches e4-a…e4-e | PVS / history / SEE / futility / make-unmake | n/a | n/a (search only) | n/a | screens @200ms vs main 101.2: 101.9 / 100.5 / 100.6 / 99.9 / 100.4 (all within A4; E4-b/c/d/e positive); E4-b gate neutral (pooled 34.4% vs 33.8%, p~0.93) | screens done; E4-b gate neutral (keep rule not met); other gates pending — decisions with main agent |
+| E2-c-revival | 2027-01-01 | 343f87e | doubled+isolated re-based onto current main | pending sealed panel (PR #12) | **137.6** (−0.72%; local precise 137.552338) | **156.6** | search guard 101.2 (MAE identical, rho 0.454); local fastgates neutral-to-positive | strongest KEEP candidate; sealed panel pending (PR #12) |
+| E5-a | 2027-01-01 | e5-a | passed pawns (tapered + king + unstoppable) | n/a | 144.6 (+4.3% FAIL) | 170.7 (REGRESSED) | search guard 105.9 (+4.6% FAIL A4) | REJECTED gene A; variants e5-a2/a3 queued |
+| E5-b | 2027-01-01 | e5-b | drawish scale factors | n/a | 136.5 (−1.5%) | 151.9 (−4.1%) | search guard 98.9 (−2.3% PASS positive) | promising; equal-bucket target −3% just missed (−2.3%); variants e5-b2/b3 queued |
+| E5-c | 2027-01-01 | 7b64964 | mop-up + endgame king activity | n/a | 139.8 (+0.87% FAIL) | 160.3 (REGRESSED +1.2%) | search guard 102.5 (+1.3% within A4; corrected, CORRECTIONS.md C-04) | NO MERGE as-is |
+| E6-b | 2027-01-01 | cae82c1 | Texel joint tuner, V2b (PAIR 40→29, PST_SCALE 100→50) | pending sealed panel (PR #12) | 135.040255 local (−2.58%) | 156.783688 local (−1.04%) | master fastgate combined 48.04% vs ref 51.96% (directionally negative, n.s.); 100–500 bucket +2.21% guard flag (open item O-5) | SCREEN WITH FIXES (A6); sealed panel + winrate gate required before any merge |
+| E6-b2 | 2027-01-01 | ef6efc9 | PAIR=29-only fallback (PST_SCALE stays 100) | pending sealed panel (PR #12) | 138.457779 local (−0.11%) | 158.386609 local (−0.03%) | no PST_SCALE change → no PST gate; standard panel applies | fallback candidate (PR #9); sealed panel pending |
+| E6-c | 2027-01-01 | fcc66e0 (screened binary) | KQKP/KBNK/fortress recognizers | excluded from panel (PR #12, allocation blocker) | 138.506369 local (−0.08%) | 158.042215 local (−0.24%) | fastgate in progress at logging time | near-neutral local screen; excluded from sealed panel pending allocation fix (PR #6) |
+| E7 combo | 2027-01-01 | 71b3137 | bad bishop (T2) + king tropism light (T3) | pending sealed panel (PR #12) | **137.834554** local (−0.56%, all buckets improved) | 158.276511 local (−0.10%) | rho +0.0039 / sign +0.0038 (pre-registered bars cleared); fastgate d4 49.2% (PR #8, n.s.) | KEEP candidate (PR #8); sealed panel pending |
 
 ### Measurement hygiene: E2-a @2500 gate likely CPU-contended (2026-12-31)
 
@@ -625,7 +640,7 @@ verified to produce IDENTICAL nodes+scores (semantics preserved):
 Conclusion: **wash on this crate** — single-crate, scalar integer
 code gives LLVM little cross-crate LTO work; timing noise (±5-8%)
 dominates. Decision: keep release-default for protocol consistency
-(metrics.csv build column stays `release-default`); the real
+(build profile stays `release-default` — all metrics.csv rows are release-default; schema documented in METRICS.md, see CORRECTIONS.md C-12); the real
 performance wins are algorithmic (E3-perf: 1.7-2.9x). Optional
 retest on pookie x86_64 queued (different uarch, cheap: build+bench).
 Negative result logged for the paper's honesty.
@@ -694,7 +709,7 @@ book-exit paired + TB, clean windows):
 
 | candidate | extended pooled | combined (n=240/arm) | verdict |
 |---|---|---|---|
-| E3-a LMR | 31.2% vs main 37.8% (−6.6pp, p=0.217) | 35.6% vs 36.9% (−1.3pp, p=0.776) | **NO MERGE** |
+| E3-a LMR | 31.2% vs main 37.8% (−6.6pp, p=0.217) | ~~35.6% vs 36.9% (−1.3pp, p=0.776)~~ **35.6% vs 36.0% (−0.4pp, p~0.92)** — CORRECTION 2027-01-01 (CORRECTIONS.md C-03/C-09, audit A-1): log-derived main = 86.5/240 = 36.04% per pookie e3_gates_chain.log + e3_part2.log; candidate 35.6% (85.5/240) verified; verdict unchanged | **NO MERGE** |
 | E3-b aspiration | 33.1% vs main 35.3% (−2.2pp, p=0.680) | 35.6% vs 34.4% (+1.3pp, p=0.774) | **NO MERGE** |
 
 Neither candidate shows consistent improvement (first gates positive,
@@ -709,3 +724,36 @@ eval-limited engine (time curve: only ~+110 Elo per 10x time). Search
 efficiency gains do not convert while the eval is the bottleneck —
 the lever is evaluation (E5 batch now screening). Branches e3-a/e3-b
 preserved for combination experiments with eval improvements.
+
+### E5 screens round 1 + E5-c screen (2027-01-01) — sources: pookie ~/hl-logs/static_e5-a.log, static_e5-b.log, static_e5-c.log, part3_chain.log; metrics.csv rows (correction pass 2027-01-01)
+
+- **E5-a passed pawns (gene A)**: static dev **144.6 vs main 138.6 (+4.3% FAIL** the +0.5% guard); equal bucket **115.1 vs 107.3 (+7.3%** — also breaches the +2% bucket guard, CORRECTIONS.md C-15); endgame **170.7 vs 158.4 (REGRESSED, +12.3 cp)**; search guard **105.9 vs 101.2 (+4.6% FAIL A4**; rho 0.444 vs 0.450). Gene A REJECTED; variants e5-a2 (`7c98d11`) / e5-a3 (`f1eedcf`) requested.
+- **E5-b drawish scales**: static **136.5 vs 138.6 (−1.5%)**; equal **104.8 vs 107.3 (−2.3%, pre-registered target −3% just missed)**; endgame **151.9 vs 158.4 (−4.1%)**; other buckets flat-to-better; search guard **98.9 / 0.452 / 0.858 (−2.3% PASS positive)**. Clarification (CORRECTIONS.md C-16): the OCB imminent-promotion fix was applied before this screen — the 2026-12-31 evening note said "pending implementer" while the csv row already said "fixes applied"; both were true at their timestamps. Variants e5-b2 (`3b6f533`) / e5-b3 (`f3036f1`) requested.
+- **E5-c mop-up**: static **139.8 vs 138.6 (+0.87% FAIL** the +0.5% guard); equal 108.8 vs 107.3 (+1.4%); endgame **160.3 vs 158.4 (REGRESSED +1.2%** against an improvement target); search guard **102.5 vs 101.2 (+1.3% within A4** — CORRECTED from the mis-recorded 101.9, CORRECTIONS.md C-04 / audit A-3). **NO MERGE as-is**.
+- Eval screen scoreboard (experiments.jsonl): E2-c PASS (−0.72%), E5-a FAIL (+4.3%), E5-b promising (−1.5%), E5-c FAIL (+0.87%) → hand-picked weights are miscalibrated; E6-b Texel-style tuning is the priority (Readme.md philosophy: calibrated over hand-picked).
+
+### E2-c revival screen (2027-01-01) — sources: pookie ~/hl-logs/static_e2-c-revival.log, part3_chain.log; local prescore /tmp/prescore-e2c-revival.log; metrics.csv rows
+
+- Re-based onto current main (branch e2-c-revival, hash `343f87e` per PR #12), both terms preserved, constants untouched, zero pins changed. Static dev **137.6 vs main 138.6 (−0.72%)**; rho **0.307 vs 0.300**; sign **0.762 vs 0.760**; equal 106.1 vs 107.3; endgame (<10 pc) **156.6 vs 158.4**; ≥20 pc 121.1 vs 122.0; 10–19 pc 139.6 vs 140.4. Only non-improved bucket: |label|≥500 at 516.8 vs 515.8 (+0.2%, within the +2% guard). Local precise prescore: 137.552338 vs reference 138.613237 (−0.77%). Search guard @200ms: **101.2 (MAE identical)**, rho 0.454, sign 0.868, depth 6.9. Local fastgates (clean-local, fixed-depth deterministic; fastgate.sh prints the A arm = main, candidate values are complements): d5 book-exits E2C 49.0 vs main 51.0; d5 endgame 50.5 vs 49.5; d7 endgame 51.4 vs 48.6 (+2.9pp, p~0.56). **Strongest current KEEP candidate**; sealed-heldout panel pre-registered (PR #12, candidate hash 343f87e…).
+
+### E4 screens + E4-b gate (2027-01-01) — sources: pookie ~/hl-logs/part3_chain.log, e3_part2.log; metrics.csv rows
+
+- Screens @200ms vs main 101.2 / 0.450 / 0.861 (reset-per-position, first 2000 of dev): **E4-a PVS 101.9 / 0.451 / 0.868** (+0.7%, within A4); **E4-b history 100.5 / 0.453 / 0.877** (−0.7% PASS positive); **E4-c SEE 100.6 / 0.452 / 0.868** (−0.6% PASS positive); **E4-d futility 99.9 / 0.458 / 0.886** (−1.3% PASS positive); **E4-e make/unmake 100.4 / 0.457 / 0.880** (−0.8% PASS positive — wall-clock savings convert at fixed movetime, unlike node-count savings).
+- **E4-b gate** (40 games/level, book-exit paired + Syzygy TB @200ms, self-contained A/B, exclusive window per /tmp/e4_part3.sh): @1800 **53.8% vs main 53.8%** (21.5/40 both; 0.0pp, p=1.0); @2500 **15.0% vs 13.8%** (6.0/40 vs 5.5/40; +1.2pp, p~0.87); pooled **34.4% vs 33.8%** (27.5/80 vs 27.0/80; +0.6pp, p~0.93). Neutral: no significant regression AND no consistent improvement → the H1-style keep rule is not met; merge decision rests with the main agent. E4-c gate was still running at the last log (main @1800 baseline 55.0% = 22.0/40 recorded; candidate arm in progress).
+- Main reference @200ms vs SF1800 session variance now reads **50.0% / 55.0% / 53.8% / 55.0%** across four gate sessions (E3-a, E3-b, E4-b, E4-c baselines) — the self-contained A/B rule (fresh main reference blocks in the same session) is load-bearing.
+
+### E6-b / E6-b2 / E6-c / E7 local results + master fastgate (2027-01-01) — sources: project-owner message 2027-01-01, /tmp/master-static-*.log, /tmp/fastgate_e6b_*.log, /tmp/prescore-*.log (independent rescore), PR #6/#7/#8/#9 bodies, worktree E6-LOG.md files; metrics.csv rows
+
+- **Precise reference** (master + independent prescore, exact match): full dev **138.613237**, rho **0.299540**, sign **0.759565** (rounds to the canonical 138.6 / 0.300 / 0.760; buckets: equal 107.304463, 100–500 216.371212, ≥500 515.758142, ≥20pc 122.018990, 10–19 140.371551, endgame 158.429500).
+- **E6-b V2b** (`cae82c1`, PR #7): full dev **135.040255 (−2.58% exact)**, equal 101.993988 (−4.95%), endgame 156.783688 (−1.04%), rho **0.292873 (−0.0067 shrinkage signature)**, sign 0.752490 (−0.0071). **GUARD FLAG (CORRECTIONS.md open item O-5)**: the 100–500 label bucket is 221.145022 vs 216.371212 = **+2.21%**, above the +2% universal no-bucket-regression guard (PR #12 rule 2) if that bucket is in scope; PR #7 reported the |label|≥300 decisive bucket at +1.55% — bucket definition matters, flagged for the master agent. **Master fixed-depth fastgate** (A=reference, B=e6-b; `tools/fastgate.sh` prints the A arm, so candidate values are complements): book 50 FENs×2 = 100 games, reference 52.5/100 = 52.5% → **candidate 47.5%**; endgame 52 FENs×2 = 104, reference 53.5/104 = 51.4423% → **candidate 48.5577%**; combined **candidate 98/204 = 48.0392% vs reference 106/204 = 51.9608%** — small-sample directionally negative, not significant. Raw logs: /tmp/fastgate_e6b_book.log, /tmp/fastgate_e6b_endgame.log. Per PR #12, **E6-b cannot merge on MAE alone**; the binding strength gate remains the @200ms pookie exclusive window per amendment A6 + ship rule. Implementer n=40 control (V2b vs e6-b2, PST_SCALE isolation): 19.5/40 = 48.8% from V2b's perspective — identical to its n=40 vs-reference score (E6-LOG.md addendum, PR #7).
+- **E6-b2 PAIR=29-only fallback** (`ef6efc9`, PR #9): full dev **138.457779 (−0.11%)**, rho 0.298479 (−0.0011 — no shrinkage signature), sign 0.758648, endgame 158.386609 (−0.03%); no bucket regresses >+2% (100–500 +0.12%, ≥500 +0.04%).
+- **E6-c recognizers** (screened binary @ `fcc66e0`; origin/e6-c head since advanced to `8dbfffb`): exact rescoring full dev **138.506369 (−0.08%)**, endgame **158.042215 (−0.24%)**, equal 107.247553, rho 0.299419, sign 0.759565 — near-neutral. **EXCLUDED from the sealed panel per PR #12** (master-review allocation blocker); fastgate in progress at logging time (/tmp/master-fastgate-e6-c-book.log empty).
+- **E7 combo T2+T3** (`71b3137`, PR #8): full dev **137.834554 (−0.56%)** with **ALL buckets improved** (equal −0.66%, 100–500 −0.30%, ≥500 −0.47%, ≥20pc −1.04%, 10–19 −0.53%, endgame −0.10%); rho **0.303423 (+0.0039**, pre-registered bar +0.003 cleared), sign **0.763365 (+0.0038**, bar cleared). T1 rook-on-7th REVERTED; T2-only (`df106ee`) full 137.9 rounded per PR #8 (not independently rescored — open item O-6). Master fastgate raw logs exist (/tmp/master-fastgate-e7-book.log 50.0/100, /tmp/master-fastgate-e7-endgame.log 53.0/104 = 51.0%) but the **A/B perspective is unconfirmed → deliberately not logged** (CORRECTIONS.md open item O-6).
+- **Allocation audit** (metrics.csv `philosophy-allocation` row): hot-path heap allocs found (Vec<Move> per move generation in board/mod.rs; Vec<u64> repetition path pushed per node in search.rs:105); TT single alloc per search acceptable; directive: zero-alloc hot paths via stack arrays → optimizer-2 retargeted (PR #10).
+
+### One-shot sealed-heldout panel pre-registered (2027-01-01, PR #12, branch master-hl, file HELDOT_PANEL_2027-01-01.md)
+
+- **Fixed candidates + hashes BEFORE any sealed result**: main-reference `4546630650250e623580f37bdec180ea28e5d9f0`; e2c-revival `343f87ebde6788e593223e70b0df5280122b244e`; e6b-v2b `cae82c18605eefec27dc9ccb5e78183d31670110`; e6b2-pair29 `ef6efc91d086c74340bffab02767f74f225480f4`; e7-t2-only `df106eed935491bcf228f34ca52c57816257827a`; e7-combo `71b313754bc4ce521f82a354843a5450a76e93e2`. **Excluded**: E7b, E6-b3, E6-c (allocation blocker).
+- **Measurement protocol**: pookie `~/data/sample_heldout.tsv` (11,694 positions) via `~/static_mae_precise.py` (6 decimals); zero dev/heldout FEN-overlap check first (abort unless exactly 0); main-reference cross-checked against `hl_measure.py mae --split heldout`; raw aggregates archived as `~/hl-logs/heldout_panel_<label>.log`; each hash built in a separate `~/ws/heldout-panel-<label>` worktree. **Status at logging time: NOT yet run** (no `heldout_panel_*` logs on pookie; sealed heldout untouched).
+- **Decision rules (fixed now)**: each experiment's existing pre-registered target and guards apply; universal guard: no bucket regresses >+2%; E7 additionally keeps rho −0.005 / sign −0.003; A6's PST_SCALE Spearman warning remains operative for E6-b; E2-c and E7 candidates must show consistent improvement under their H1/E7 keep rules; E6-b must satisfy A6 on sealed heldout and still requires fixed-depth + winrate strength evidence; E6-b2 may advance only as the PAIR-only fallback with no PST_SCALE change and no guard breach; passing the panel makes a candidate eligible for the already-required strength gate — it does NOT automatically merge; failing a target or guard means REJECT/PARK for that exact hash. **One-shot rule**: after aggregate results are revealed, no new variant may be evaluated on this holdout; any eval-changing follow-up is a new experiment requiring a freshly sampled, pre-registered holdout.
+- **Independent fast evidence fixed before the panel** (per PR #12): master full-dev static E7 combo 137.8 (all buckets improved), E6-b2 138.5 (near-neutral), reference 138.6; master fixed-depth E6-b A/B with reference as A: reference 52.5% book / 51.4% endgame → E6-b candidate 47.5% / 48.6% (small n, not significant, directionally negative).
