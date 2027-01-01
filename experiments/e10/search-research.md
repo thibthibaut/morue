@@ -6,12 +6,32 @@ approved for implementation; every proposal requires pre-registration
 (BASELINE_E3 §3 pattern), an independent adversarial review, and the
 master's explicit go-ahead before any code exists.
 
-- Branch base: `origin/main@eca4137`. Engine src at this base is
-  byte-identical to `4546630` (verified: `git log 4546630..origin/main
-  -- src/` is empty), so all line cites below are valid against current
+> **EXTERNAL EVIDENCE DISCLAIMER (applies to every external number in
+> this document):** All external Elo / SPRT / CI figures below —
+> GyatsoChess +4.97 ± 3.56, Andr0human +9.3 Elo [+0.1, +18.5], the
+> Luminex removal result, and the Ethereal changelog entry — are
+> **foreign-engine, author self-reported, measured at foreign time
+> controls** (e.g., 8+0.08, 40+0.40, round robins), and **not
+> independently confirmed**. The Andr0human confidence interval is
+> reproduced **as reported**, not independently verified. They are cited
+> as mechanism/existence evidence only, never as expected gains for
+> morue. morue's own gates (E3 final verdicts) showed foreign-style node
+> savings do not convert to strength in this eval-limited engine.
+
+- Branch base: `origin/main@eca4137`. Engine src is byte-identical to
+  `4546630` and unchanged through current `origin/main@455b641`
+  (verified: `git log eca4137..origin/main -- src/` is empty), so all
+  line cites below are valid against both the branch base and current
   main.
+- **Post-base note (rev 3):** origin/main has moved since the branch
+  base — head is now `455b641` (merge of PR #11 `loss-analysis-e8-prep`)
+  on top of `8cb4091` (merge of PR #32 `scout4-rereview-nits`). PR #11
+  (which contains commit `049e07a` / ANALYSIS.md) and PR #32 (which
+  contains `experiments/scout4.md`) have therefore **merged to main**
+  after rev 2; see §1 and §7 for the updated records status. This
+  branch was not rebased (rev 3 sits on top of rev 2 `75cea8e`).
 - Correctness pass performed read-only against `src/search.rs`,
-  `src/uci.rs`, `src/tt.rs` at this base. No cargo, no engine runs, no
+  `src/uci.rs`, `src/tt.rs`. No cargo, no engine runs, no
   benchmark/match/static screens were executed for this document.
 - No external code copied: all sources are mechanisms/ideas only
   (AGPL/GPL/no-license projects paraphrased, never reproduced). All
@@ -21,28 +41,43 @@ master's explicit go-ahead before any code exists.
 ## Revision log
 
 - **Rev 1** (`ad6b077`): initial three proposals.
-- **Rev 2** (this commit): research-eval technical corrections applied —
-  uci.rs protocol paths corrected (depth/bare-`go` = `:360-361`;
-  `infinite` `:341-342` and fail-safe `:357-359` explicitly excluded);
-  ANALYSIS.md game-6 evidence marked cross-branch (PR #11, commit
-  `049e07a`) and added to records; unsupported E2-a contamination claim
-  replaced with verifiable CORRECTIONS.md C-08/C-04 transposition
-  citations; PERF-1 renamed E3-perf; tt.rs cites corrected to
+- **Rev 2** (`75cea8e`): research-eval technical corrections — uci.rs
+  protocol paths corrected (depth/bare-`go` = `:360-361`; `infinite`
+  `:341-342` and fail-safe `:357-359` explicitly excluded); ANALYSIS.md
+  game-6 evidence marked cross-branch (PR #11, commit `049e07a`);
+  unsupported E2-a contamination claim replaced with verifiable
+  CORRECTIONS.md C-08/C-04 transposition citations; perf-analysis ledger
+  name unified to E3-perf throughout; tt.rs cites corrected to
   `store_score` `:92-100` / `probe_score` `:103-111`; fail-soft kept
   BLOCKED with root Exact-store consistency (`:207` vs `:320-322`) and
   fail-hard clamp contamination of the clock score-drop signal added;
   recapture card gained null-subtree stale-slot/sentinel, per-path
   counter recompute discipline, depth-threshold alignment, TT depth
   semantics, indexing, and en-passant target semantics requirements;
-  clock card gained the GoParams protocol-origin flag requirement (not
-  implementable as originally sketched), Instant re-clamp/overflow
-  guard, 4096-node clock-check cadence/overshoot, infinite/fail-safe
-  exclusions, and the fail-hard signal caveat. NO CODE / NOT APPROVED
-  and one-CPU / jobs ≤ 2 constraints unchanged.
+  clock card gained the GoParams protocol-origin flag requirement, Instant
+  re-clamp/overflow guard, 4096-node clock-check cadence/overshoot,
+  infinite/fail-safe exclusions, and the fail-hard signal caveat.
+- **Rev 3** (this commit): latest documentation review applied —
+  prominent foreign-engine/self-reported/foreign-TC disclaimer added for
+  all external Elo/SPRT/CI numbers (Andr0human CI as reported, not
+  independently confirmed); PLAN.md:154-158 overlap added with explicit
+  statement that `parse_go` ignores `winc`/`binc`
+  (`src/uci.rs:330-332`) so the example 20+0.2 increment is not
+  implemented; clock matches require a NEW pre-registered panel row
+  because METRICS.md row 4 is movetime-200 only; post-base scout4
+  no-overlap note added (PR #32, merged at `8cb4091`); E3-c relabeled
+  REVERTED (EXPERIMENTS.md:515), not NO MERGE; Ethereal quote corrected
+  to the exact "Allocate even more time when the score drops between
+  searches" (10.58 changelog); per-source license labels and CPW status
+  added with consistent URLs; section numbering fixed (proposals now in
+  ranked order §3/#1, §4/#2, §5/#3); remaining perf-ledger old name
+  removed from the rev-2 log entry; single-worker citation corrected to
+  `run()` (`src/uci.rs:60-77`). All rev 2 technical corrections
+  preserved; NO CODE / NOT APPROVED and one-CPU / jobs ≤ 2 unchanged.
 
 ---
 
-## 0. Correctness pass record (read-only, against origin/main@eca4137)
+## 0. Correctness pass record (read-only, against origin/main@eca4137; src unchanged through @455b641)
 
 ### 0.1 Fail-soft / fail-hard terminology — CORRECTED
 
@@ -76,7 +111,7 @@ wrong.** Re-verification against the actual code:
   `:317-319`).
 
 **Consequence:** proposal #2 is reclassified **BLOCKED pending design**
-(see §3). The high-side-only change (return/store the true cutoff score
+(see §4). The high-side-only change (return/store the true cutoff score
 instead of `beta`) is sound in principle, but a full fail-soft
 conversion touches the low side, the TT-probe early return, and the
 Exact/Upper store policy simultaneously, and must not be specified
@@ -94,7 +129,7 @@ null-move subtree (`:262-282`) must be excluded; any extension must keep
 `ply < MAX_PLY`. Whether a depth≥1-only extension adds anything given
 qsearch already resolves captures at depth 0 is exactly the open
 question code review must answer (cf. the Luminex negative result,
-§4 sources).
+§3 sources).
 
 ### 0.3 Clock panic proposal — hard requirements
 
@@ -110,18 +145,21 @@ same log; evidence `pookie:h1_slowloop.log` /
 `pookie:sf_baseline_elo.log`) and C-04 (the e4-a screen value 101.9
 transposed into the e5-c row) — so every clock-game figure must be
 verified against its source log before use. (The earlier unsupported
-"E2-a contamination" narrative is removed in rev 2.)
+"E2-a contamination" narrative was removed in rev 2.)
 
 ---
 
 ## 1. Overlap filter (do-not-redo; verified against local records)
 
-Excluded as already tried, surveyed, or claimed:
+Excluded as already tried, surveyed, claimed, or deferred:
 
-- **E3 (final verdicts, NO MERGE both):** LMR (E3-a), aspiration (E3-b);
-  corrhist (E3-c). Binding finding: −54% / −12.5% node savings = zero
-  strength gain at 200ms in this eval-limited engine; winrate is the
-  only reportable strength metric.
+- **E3-a LMR / E3-b aspiration — final verdicts: NO MERGE both**
+  (experiments.jsonl `E3-final-verdicts`). Binding finding: −54% /
+  −12.5% node savings = zero strength gain at 200ms in this
+  eval-limited engine; winrate is the only reportable strength metric.
+- **E3-c corrhist — REVERTED per pre-registered rule** (EXPERIMENTS.md:515
+  summary table: screen 102.2 vs 101.2, target −3% MISSED; noreset aux
+  104.9; branch preserved). Not "NO MERGE" — the verdict is REVERT.
 - **E4 (reviews on file in `experiments/e4/`):** PVS (E4-a), history
   heuristic (E4-b), SEE ordering + qsearch SEE<0 pruning (E4-c),
   futility + LMP rig (E4-d), make/unmake (E4-e).
@@ -135,9 +173,15 @@ Excluded as already tried, surveyed, or claimed:
 - **ICCA scout #10 pawn-ending search pack:** Rebel transition
   extension, null-move-off in pawn endings, TT emphasis in pawn
   endings, null-move test positions.
-- **PLAN.md deferred:** game-history repetition, 50-move wall edge
+- **PLAN.md deferred items:** game-history repetition, 50-move wall edge
   cases, phantom ep hashing, null-move verification search, KING_TABLE
-  endgame conversion.
+  endgame conversion; **and PLAN.md:154-158** — the "Deferred (discussed,
+  not now)" bullet explicitly lists **increment-aware time management
+  (winc/binc ignored in parse_go)**. This overlaps proposal #3's clock
+  scope: proposal #3 must not implement increment handling, and
+  `parse_go` currently consumes and ignores `winc`/`binc`
+  (`src/uci.rs:330-332`, `saw_unknown = true`), so any example clock
+  with an increment (e.g., 20+0.2) is **not implemented** by the engine.
 - **E3-perf ranked perf top-10 + allocation audit** (EXPERIMENTS.md
   performance-analysis section and `allocation_audit` metrics row;
   opt-2 / PR #10 directive): quiescence reorder + captures-only gen
@@ -149,6 +193,14 @@ Excluded as already tried, surveyed, or claimed:
   `scout3-cards.md`, `icca-scout.md`): KPK bitbase, Texel tuning,
   KQKP/KBNK/fortress recognizers, eval combos, and every eval term
   surveyed there.
+- **Post-base scout4 no-overlap note (rev 3):** `experiments/scout4.md`
+  (scout round 4, computer-chess.org revisited) merged post-base via
+  PR #32 (`8cb4091`; origin/main head `455b641`). Reviewed for overlap:
+  its findings are eval-side (e.g., blocked-doubled pawn interaction
+  penalty, Myrddin changelog mining, TT-sizing FAQ caution); its only
+  search-adjacent row is a coverage-table entry for Material + 50-move
+  draw detection already covered by scout2 honorable mention #1 and
+  `e4-research-search.md`. **No overlap with proposals #1–#3.**
 
 The three proposals below are outside all of the above.
 
@@ -168,11 +220,12 @@ The three proposals below are outside all of the above.
 4. **AGPL ideas-only:** external projects are mechanisms and published
    parameters only; no external code is copied or translated.
 5. **One-CPU / jobs ≤ 2:** all validation runs a single engine process,
-   single search thread (morue is single-worker by design,
-   `src/uci.rs:183-207`); cargo invocations capped at jobs ≤ 2
-   (`cargo build -j 2`, `cargo test -j 2`); no concurrent benchmark or
-   match processes; movetime/clock metrics only in exclusive pookie
-   windows (METRICS.md rule 2).
+   single search thread — the single-worker invariant lives in `run()`
+   (`src/uci.rs:60-77`: `let mut worker: Option<Worker> = None;` at
+   `:77`, invariant comment at `:74`); cargo invocations capped at
+   jobs ≤ 2 (`cargo build -j 2`, `cargo test -j 2`); no concurrent
+   benchmark or match processes; movetime/clock metrics only in
+   exclusive pookie windows (METRICS.md rule 2).
 6. **Pre-registration before implementation** (BASELINE_E3 §3 pattern):
    target metric, guard metrics, and reject criteria fixed before any
    code; independent adversarial review; master go/no-go.
@@ -181,79 +234,33 @@ The three proposals below are outside all of the above.
 
 ---
 
-## 3. Proposal #2 — Fail-soft alpha-beta with exact-score TT stores
-
-**Status: BLOCKED pending design** (terminology corrected in §0.1; do
-not implement from this document).
-
-- **Sources:** https://chessprogramming.org/Fail-Soft ·
-  https://chessprogramming.org/Fail-Hard ·
-  https://chessprogramming.org/Alpha-Beta ·
-  https://chessprogramming.org/Transposition_Table
-- **Intended mechanism (unapproved):** return/store the true cutoff
-  score instead of the window clamp `beta`, so TT Lower entries become
-  tighter lower bounds and PV scores become exact rather than clamped —
-  more informative bounds, more stable scores across iterative
-  deepening (`search_mae/spearman_200ms` stability).
-- **Why blocked — open design questions (all cited to current code):**
-  1. **Low side:** fail-soft requires a separate best-score-found
-     tracker (initialized below `alpha_orig`, `src/search.rs:243`);
-     today `:327` returns `alpha` (≥ alpha_orig always) and `:323-325`
-     stores that clamped value as Upper. The replacement value and its
-     validity as an upper bound (given children may themselves return
-     bounds) must be designed.
-  2. **TT-probe interaction:** `:251` raises alpha from Lower entries
-     and `:253-255` early-returns the probe score when `alpha >= beta`;
-     under fail-soft these bound-values propagate to parents as scores.
-     The Exact-store policy at `:320-322` must be re-derived: when is a
-     stored value truly exact given probe-derived returns?
-  3. **Mixed scheme:** changing only the high side (`:282`, `:309-310`)
-     while keeping the fail-hard low side is a non-standard mixed
-     scheme; its TT flag semantics need design review before any code.
-  4. **Mate band:** fail-soft returns can exceed beta; verify no
-     window-clamp value (±INF = ±1_000_000_000, `src/search.rs:20` INF
-     const) can reach a store under the new scheme —
-     `tt.rs:92-100` (`store_score`) / `tt.rs:103-111` (`probe_score`)
-     normalize |score| > MATE_SCORE/2 as mate, so any clamp leak would
-     corrupt mate scores.
-  5. **Root Exact-store consistency:** the root stores `Flag::Exact` at
-     `src/search.rs:207` with `ply = 0`, while interior Exact stores
-     (`:320-322`) use the node `ply`; mate normalization differs
-     accordingly (`store_score(score, 0)` vs `store_score(score, ply)`,
-     `tt.rs:92-100`). Root scores are full-window and change differently
-     under fail-soft, so a design must keep root and interior Exact
-     semantics consistent.
-- **Metrics if ever unblocked:** `bench_nodes_d8` (contention-immune;
-  expect ≤ main) + pre-registered score-delta tolerance vs
-  main-reference (fail-soft changes cutoff-node scores by design;
-  bestmove identity required on oracles) + `search_mae_200ms` /
-  `search_spearman_200ms` in an exclusive window; slow-loop gates per
-  METRICS.md. E3 caveat applies: bound tightening is an efficiency gain
-  and may not convert at 200ms.
-
----
-
-## 4. Proposal #1 — Recapture (capture-chain) extensions
+## 3. Proposal #1 — Recapture (capture-chain) extensions
 
 **Status: PROPOSED — ply indexing, caps, and qsearch interaction
 UNVERIFIED pending code review (§0.2). Targets the documented
 "tactical miss (horizon)" loss class — **cross-branch evidence**:
 ANALYSIS.md game 6 row (ANALYSIS.md:37 and :98, "…f6 kick + …Rxh5 wins
-the pawn"), from PR #11 branch `loss-analysis-e8-prep`, commit
-`049e07a97349b920bc49348e46dd92cb0406332c` ("Add loss-driven analysis
-report, game PGNs, and analysis tooling") — **not merged to main** at
-time of writing; recorded here per records hygiene.**
+the pawn"), originally from PR #11 branch `loss-analysis-e8-prep`,
+commit `049e07a97349b920bc49348e46dd92cb0406332c` ("Add loss-driven
+analysis report, game PGNs, and analysis tooling"). **Post-base update
+(rev 3):** PR #11 has since merged to main (`455b641`), so this
+evidence is now on main; the cross-branch provenance is retained for
+the record.**
 
-- **Sources:** https://chessprogramming.org/Recapture_Extensions ·
-  https://www.chessprogramming.org/Capture_Extensions ·
+- **Sources (all external numbers foreign-engine / self-reported /
+  foreign-TC / not independently confirmed — see disclaimer at top):**
+  https://chessprogramming.org/Recapture_Extensions ·
+  https://chessprogramming.org/Capture_Extensions ·
   https://chessprogramming.org/Extensions · measured small-engine
-  evidence: GyatsoChess PR #12, +4.97 ± 3.56 Elo SPRT (10,552 games,
-  8+0.08) https://github.com/GyatsoYT/GyatsoChess/pull/12 ·
-  Andr0human/chess_engine PR #75, +9.3 Elo [+0.1, +18.5] (equal-value
-  recaptures at PV nodes)
+  evidence: GyatsoChess PR #12, **+4.97 ± 3.56 Elo SPRT** (10,552 games,
+  8+0.08) — foreign engine, author self-reported, foreign TC
+  https://github.com/GyatsoYT/GyatsoChess/pull/12 ·
+  Andr0human/chess_engine PR #75, **+9.3 Elo [+0.1, +18.5]** (equal-value
+  recaptures at PV nodes) — CI **as reported, not independently
+  confirmed**; repo has NO LICENSE (all-rights-reserved)
   https://github.com/Andr0human/chess_engine/pull/75 · counter-evidence:
-  Luminex PR #18 removed a recapture extension (SPRT passed)
-  https://github.com/changcheng967/Luminex/pull/18
+  Luminex PR #18 removed a recapture extension (author self-reported
+  SPRT passed) https://github.com/changcheng967/Luminex/pull/18
 - **Expected mechanism:** when a capture lands on the same target square
   as the immediately preceding move (a near-forced recapture), search it
   one ply deeper so capture chains are resolved past the horizon instead
@@ -320,15 +327,70 @@ time of writing; recorded here per records hygiene.**
 
 ---
 
+## 4. Proposal #2 — Fail-soft alpha-beta with exact-score TT stores
+
+**Status: BLOCKED pending design** (terminology corrected in §0.1; do
+not implement from this document).
+
+- **Sources:** https://chessprogramming.org/Fail-Soft ·
+  https://chessprogramming.org/Fail-Hard ·
+  https://chessprogramming.org/Alpha-Beta ·
+  https://chessprogramming.org/Transposition_Table
+- **Intended mechanism (unapproved):** return/store the true cutoff
+  score instead of the window clamp `beta`, so TT Lower entries become
+  tighter lower bounds and PV scores become exact rather than clamped —
+  more informative bounds, more stable scores across iterative
+  deepening (`search_mae/spearman_200ms` stability).
+- **Why blocked — open design questions (all cited to current code):**
+  1. **Low side:** fail-soft requires a separate best-score-found
+     tracker (initialized below `alpha_orig`, `src/search.rs:243`);
+     today `:327` returns `alpha` (≥ alpha_orig always) and `:323-325`
+     stores that clamped value as Upper. The replacement value and its
+     validity as an upper bound (given children may themselves return
+     bounds) must be designed.
+  2. **TT-probe interaction:** `:251` raises alpha from Lower entries
+     and `:253-255` early-returns the probe score when `alpha >= beta`;
+     under fail-soft these bound-values propagate to parents as scores.
+     The Exact-store policy at `:320-322` must be re-derived: when is a
+     stored value truly exact given probe-derived returns?
+  3. **Mixed scheme:** changing only the high side (`:282`, `:309-310`)
+     while keeping the fail-hard low side is a non-standard mixed
+     scheme; its TT flag semantics need design review before any code.
+  4. **Mate band:** fail-soft returns can exceed beta; verify no
+     window-clamp value (±INF = ±1_000_000_000, `src/search.rs:20` INF
+     const) can reach a store under the new scheme —
+     `tt.rs:92-100` (`store_score`) / `tt.rs:103-111` (`probe_score`)
+     normalize |score| > MATE_SCORE/2 as mate, so any clamp leak would
+     corrupt mate scores.
+  5. **Root Exact-store consistency:** the root stores `Flag::Exact` at
+     `src/search.rs:207` with `ply = 0`, while interior Exact stores
+     (`:320-322`) use the node `ply`; mate normalization differs
+     accordingly (`store_score(score, 0)` vs `store_score(score, ply)`,
+     `tt.rs:92-100`). Root scores are full-window and change differently
+     under fail-soft, so a design must keep root and interior Exact
+     semantics consistent.
+- **Metrics if ever unblocked:** `bench_nodes_d8` (contention-immune;
+  expect ≤ main) + pre-registered score-delta tolerance vs
+  main-reference (fail-soft changes cutoff-node scores by design;
+  bestmove identity required on oracles) + `search_mae_200ms` /
+  `search_spearman_200ms` in an exclusive window; slow-loop gates per
+  METRICS.md. E3 caveat applies: bound tightening is an efficiency gain
+  and may not convert at 200ms.
+
+---
+
 ## 5. Proposal #3 — Clock panic time management (critical-position allocation)
 
 **Status: PROPOSED — hard requirements in §0.3 (movetime/depth identity
-+ exclusive clock-protocol tests only).**
++ exclusive clock-protocol tests only). Overlaps PLAN.md:154-158
+deferred increment-aware time management — increment handling is out of
+scope (§1).**
 
-- **Sources:** https://chessprogramming.org/Time_Management ·
+- **Sources (external numbers foreign-engine / self-reported — see
+  disclaimer at top):** https://chessprogramming.org/Time_Management ·
   https://www.madchess.net/2020/12/19/madchess-3-0-beta-d143bb5-time-management/
-  · https://talkchess.com/viewtopic.php?t=76463 · Ethereal releases
-  ("more time allocated when the score drops between searches")
+  (author blog) · https://talkchess.com/viewtopic.php?t=76463 (public
+  forum) · Ethereal releases — changelog entry (Ethereal 10.58), exact quote: **"Allocate even more time when the score drops between searches"** (author self-reported)
   https://github.com/AndyGrant/Ethereal/releases
 - **Expected mechanism:** morue's clock allocation is a flat
   `clamp(ms) / 20` (`src/uci.rs:353`, clock branch `:345-356` of
@@ -339,6 +401,11 @@ time of writing; recorded here per records hygiene.**
   stable across ≥ 2 iterations → search less. Spends saved clock where
   blunders happen; the one search lever that can convert at real time
   controls even when fixed-depth node savings don't (E3 finding).
+  **Increment caveat:** `parse_go` consumes and ignores `winc`/`binc`
+  (`src/uci.rs:330-332`), so increment-aware allocation (e.g., a
+  20+0.2 protocol) is **not implemented** — any clock example must be
+  increment-free unless PLAN.md:154-158's deferred item is separately
+  pre-registered.
 - **Smallest code mutation (sketch):** ~20–30 lines, scalars only —
   `src/uci.rs:341-362` (time_limit selection; clock branch
   `:345-356`) computes the hard cap at `go` time; `src/search.rs:98`
@@ -382,15 +449,20 @@ time of writing; recorded here per records hygiene.**
     window-clamped (`src/search.rs:282`, `:310`, `:327`), so an
     iteration-to-iteration "drop" can be a clamping artifact rather
     than a real evaluation change. The signal is contaminated unless/
-    until fail-soft (proposal #2, BLOCKED §3) is designed; this caveat
+    until fail-soft (proposal #2, BLOCKED §4) is designed; this caveat
     must be pre-registered with any clock experiment.
 - **Consistent fast validation metric:** identity guards first — under
   `go movetime` / `go depth`, `bench_nodes_d8`, `search_mae_200ms`, and
   the oracle suite must be **byte-identical** (any delta = bug). Clock
-  behavior has no contention-immune fast metric: validation is a
-  pre-registered **exclusive-window clock-protocol match** only (e.g.,
-  40/60 or 20+0.2, book-exit paired self-contained A/B vs SF1800 per
-  METRICS.md panel row 4), one CPU, jobs ≤ 2.
+  behavior has no contention-immune fast metric, and **METRICS.md panel
+  row 4 (`gate_sf1800/2500_200ms`, METRICS.md:16) is movetime-200
+  only** — a clock-protocol match therefore requires a **NEW
+  pre-registered panel row** (e.g., `gate_sf1800_clock_<tc>`) appended
+  to `experiments/metrics.csv` with protocol tags per METRICS.md rules,
+  validated only as an **exclusive-window clock-protocol match**
+  (increment-free, e.g., 40/60 with no increment — see increment caveat
+  above; book-exit paired self-contained A/B vs SF1800), one CPU,
+  jobs ≤ 2.
 - **Likely risks:** eval-limited noise (score drops may be eval error;
   panic time can burn clock chasing noise — small factor, hard cap,
   pre-registered); all timing metrics contention-sensitive (METRICS.md
@@ -409,47 +481,64 @@ time of writing; recorded here per records hygiene.**
 `static_mae_dev` / `static_mae_heldout` (contention-immune) ·
 `search_mae_200ms`, `search_spearman_200ms`, `search_sign_200ms`,
 `search_depth_mean_200ms` (exclusive pookie window) ·
-`gate_sf1800_200ms` / `gate_sf2500_200ms` (40-game book-exit paired +
-Syzygy adjudication, self-contained A/B; winrate is the reportable
-strength metric) · `bench_nodes_d8` (contention-immune) ·
-`bench_nps_100ms` (contended). Every experiment appends rows to
-`experiments/metrics.csv` with protocol tags; never overwrite.
+`gate_sf1800_200ms` / `gate_sf2500_200ms` (METRICS.md:16 — **movetime
+200 only**; clock protocols need a NEW pre-registered row, see §5) ·
+`bench_nodes_d8` (contention-immune) · `bench_nps_100ms` (contended).
+Every experiment appends rows to `experiments/metrics.csv` with
+protocol tags; never overwrite.
 
 ---
 
-## 7. Sources
+## 7. Sources (per-source license/status labels; CPW URLs normalized to https://chessprogramming.org/ without www)
 
+**Chess Programming Wiki** — community wiki; per
+`experiments/icca-scout.md` §1 the wiki is currently a **read-only
+recovery mirror** (content intact); mechanism reference only, no code
+copied:
 - https://chessprogramming.org/Recapture_Extensions
-- https://www.chessprogramming.org/Capture_Extensions
+- https://chessprogramming.org/Capture_Extensions
 - https://chessprogramming.org/Extensions
 - https://chessprogramming.org/Fail-Soft
 - https://chessprogramming.org/Fail-Hard
 - https://chessprogramming.org/Alpha-Beta
 - https://chessprogramming.org/Transposition_Table
 - https://chessprogramming.org/Time_Management
-- https://www.madchess.net/2020/12/19/madchess-3-0-beta-d143bb5-time-management/
-- https://talkchess.com/viewtopic.php?t=76463
-- https://github.com/AndyGrant/Ethereal/releases
-- https://github.com/GyatsoYT/GyatsoChess/pull/12
-- https://github.com/Andr0human/chess_engine/pull/75
-- https://github.com/changcheng967/Luminex/pull/18
 
-Local records used for the overlap filter (read-only): `EXPERIMENTS.md`
-(incl. E3-perf performance analysis and allocation audit),
-`experiments.jsonl` (E3-final-verdicts, E4 verdicts),
+**GitHub repos/PRs** (license per `gh repo view … --json licenseInfo`,
+checked rev 3; all numbers author self-reported, ideas only):
+- https://github.com/GyatsoYT/GyatsoChess/pull/12 — repo license
+  **GPL-3.0**; author self-reported SPRT (foreign TC 8+0.08)
+- https://github.com/Andr0human/chess_engine/pull/75 — repo **NO
+  LICENSE** (all-rights-reserved); CI **as reported, not independently
+  confirmed**
+- https://github.com/changcheng967/Luminex/pull/18 — repo license
+  **GPL-3.0**; author self-reported
+- https://github.com/AndyGrant/Ethereal/releases — repo license **GPL-3.0**; changelog quote (10.58): "Allocate even more time when the score drops between searches" — author self-reported
+
+**Blogs/forums** (no code license applicable; mechanism reference
+only):
+- https://www.madchess.net/2020/12/19/madchess-3-0-beta-d143bb5-time-management/
+  — author blog (MadChess)
+- https://talkchess.com/viewtopic.php?t=76463 — public forum thread
+
+**Local records** (read-only): `EXPERIMENTS.md` (incl. E3-perf
+performance analysis, allocation audit, and the E3-c REVERT row at
+:515), `experiments.jsonl` (E3-final-verdicts, E4 verdicts),
 `experiments/e4/*` (research + reviews), `experiments/scout2.md`,
 `experiments/scout3.md`, `experiments/scout3-cards.md`,
-`experiments/icca-scout.md`, `METRICS.md`, `PLAN.md`, `BASELINE_E3.md`,
-`BASELINE_E4.md`, and `src/{search,uci,tt}.rs` at origin/main@eca4137.
+`experiments/icca-scout.md`, `METRICS.md`, `PLAN.md` (incl. :154-158
+deferred increment-aware time management), `BASELINE_E3.md`,
+`BASELINE_E4.md`, `CORRECTIONS.md` C-08/C-04 (main-merge worktree
+records; evidence `pookie:h1_slowloop.log`, `pookie:sf_baseline_elo.log`,
+`pookie:part3_chain.log`), and `src/{search,uci,tt}.rs` +
+`src/board/mod.rs` at origin/main@eca4137 (src unchanged through
+@455b641).
 
-Additional records cited in rev 2 (read-only): `CORRECTIONS.md` C-08
-and C-04 (cross-run figure transposition; evidence
-`pookie:h1_slowloop.log`, `pookie:sf_baseline_elo.log`,
-`pookie:part3_chain.log`; main-merge worktree records) · ANALYSIS.md
-game 6 row (ANALYSIS.md:37 and :98, "tactical miss (horizon)") —
-cross-branch evidence from PR #11, branch `loss-analysis-e8-prep`,
-commit `049e07a97349b920bc49348e46dd92cb0406332c`; not merged to main
-at time of writing.
+**Post-base records (rev 3):** `experiments/scout4.md` — merged via
+PR #32 (`8cb4091`); reviewed, no overlap with proposals #1–#3 (§1) ·
+ANALYSIS.md game 6 row (ANALYSIS.md:37 and :98) — originally
+cross-branch PR #11 commit `049e07a97349b920bc49348e46dd92cb0406332c`,
+**merged to main at `455b641`** after rev 2; provenance retained.
 
 ---
 
