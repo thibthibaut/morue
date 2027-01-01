@@ -88,14 +88,20 @@ class GreedyPlayer:
 class EnginePlayer:
     """Drives the morue binary over UCI with a fixed movetime."""
 
-    def __init__(self, path, movetime_s, timeout_s=10.0, options=None):
+    def __init__(self, path, movetime_s, timeout_s=10.0, options=None, depth=None):
         # python-chess waits timeout_s + movetime for bestmove, so
-        # timeout_s is the margin over the engine's own budget
+        # timeout_s is the margin over the engine's own budget.
+        # depth mode: fixed-depth search (deterministic, so gates can
+        # run in parallel without timing noise); needs a larger
+        # command timeout since a deep search has no time budget.
+        if depth:
+            timeout_s = max(timeout_s, 120.0)
         self.engine = chess.engine.SimpleEngine.popen_uci(path, timeout=timeout_s)
         if options:
             # e.g. {"UCI_LimitStrength": True, "Skill Level": 5} for Stockfish
             self.engine.configure(options)
-        self.limit = chess.engine.Limit(time=movetime_s)
+        self.limit = (chess.engine.Limit(depth=depth) if depth
+                      else chess.engine.Limit(time=movetime_s))
 
     def select(self, board):
         result = self.engine.play(board, self.limit)
@@ -110,19 +116,19 @@ class EnginePlayer:
             pass
 
 
-def make_opponent(name, rng, engine_path, movetime_s, options=None):
+def make_opponent(name, rng, engine_path, movetime_s, options=None, depth=None):
     if name == "random":
         return RandomPlayer(rng)
     if name == "greedy":
         return GreedyPlayer(rng)
     if name == "engine":
-        return EnginePlayer(engine_path, movetime_s, options=options)
+        return EnginePlayer(engine_path, movetime_s, options=options, depth=depth)
     raise ValueError(f"unknown opponent {name}")
 
 
 def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_plies,
               opponent_engine_path=None, opponent_options=None,
-              start_fen=None, tb=None, tb_max_pieces=5):
+              start_fen=None, tb=None, tb_max_pieces=5, depth=None):
     """Play one game and return its result from the engine's
     perspective. Errors are recorded, not raised; error_by names the
     side at fault ("engine" or "opponent"). Starts from start_fen when
@@ -142,10 +148,10 @@ def play_game(engine_path, movetime_s, opponent_name, engine_color, rng, max_pli
     resigned_by = None
     who = None
     try:
-        engine = EnginePlayer(engine_path, movetime_s)
+        engine = EnginePlayer(engine_path, movetime_s, depth=depth)
         opponent = make_opponent(
             opponent_name, rng, opponent_engine_path or engine_path, movetime_s,
-            options=opponent_options,
+            options=opponent_options, depth=depth,
         )
         while not board.is_game_over(claim_draw=False) and plies < max_plies:
             if (tb is not None and not board.castling_rights
@@ -245,12 +251,18 @@ def main():
     parser.add_argument("--tb-max-pieces", type=int, default=5,
                         help="max piece count for tablebase adjudication (default 5)")
     parser.add_argument("--movetime", type=int, default=100, help="engine movetime in ms")
+    parser.add_argument("--depth", type=int, default=0,
+                        help="fixed search depth per move instead of movetime; "
+                             "deterministic, so gates can run in parallel (fast loop). "
+                             "Measures strength at equal depth, not equal time.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-plies", type=int, default=300)
     args = parser.parse_args()
     if args.games < 1:
         parser.error("--games must be >= 1")
-    if args.movetime < 1:
+    if args.depth and args.depth < 1:
+        parser.error("--depth must be >= 1")
+    if not args.depth and args.movetime < 1:
         parser.error("--movetime must be >= 1 ms")
     if args.max_plies < 1:
         parser.error("--max-plies must be >= 1")
@@ -312,6 +324,7 @@ def main():
             opponent_engine_path=args.opponent_engine,
             opponent_options=opponent_options,
             start_fen=start_fen, tb=tb, tb_max_pieces=args.tb_max_pieces,
+            depth=args.depth or None,
         )
         color = "white" if engine_color == chess.WHITE else "black"
         result = game["result"]
@@ -346,9 +359,10 @@ def main():
 
     played = len(plan) - counts["error"]
     score = counts["win"] + 0.5 * counts["draw"]
+    tc_label = f"depth {args.depth}" if args.depth else f"movetime {args.movetime}ms"
     print(
         f"\nengine vs {args.opponent} over {len(plan)} games "
-        f"(movetime {args.movetime}ms): "
+        f"({tc_label}): "
         f"{counts['win']}W {counts['draw']}D {counts['loss']}L {counts['error']}E"
     )
     if played:
