@@ -18,6 +18,28 @@ master's explicit go-ahead before any code exists.
   mutation sketches are original pseudocode written against morue's own
   source.
 
+## Revision log
+
+- **Rev 1** (`ad6b077`): initial three proposals.
+- **Rev 2** (this commit): research-eval technical corrections applied —
+  uci.rs protocol paths corrected (depth/bare-`go` = `:360-361`;
+  `infinite` `:341-342` and fail-safe `:357-359` explicitly excluded);
+  ANALYSIS.md game-6 evidence marked cross-branch (PR #11, commit
+  `049e07a`) and added to records; unsupported E2-a contamination claim
+  replaced with verifiable CORRECTIONS.md C-08/C-04 transposition
+  citations; PERF-1 renamed E3-perf; tt.rs cites corrected to
+  `store_score` `:92-100` / `probe_score` `:103-111`; fail-soft kept
+  BLOCKED with root Exact-store consistency (`:207` vs `:320-322`) and
+  fail-hard clamp contamination of the clock score-drop signal added;
+  recapture card gained null-subtree stale-slot/sentinel, per-path
+  counter recompute discipline, depth-threshold alignment, TT depth
+  semantics, indexing, and en-passant target semantics requirements;
+  clock card gained the GoParams protocol-origin flag requirement (not
+  implementable as originally sketched), Instant re-clamp/overflow
+  guard, 4096-node clock-check cadence/overshoot, infinite/fail-safe
+  exclusions, and the fail-hard signal caveat. NO CODE / NOT APPROVED
+  and one-CPU / jobs ≤ 2 constraints unchanged.
+
 ---
 
 ## 0. Correctness pass record (read-only, against origin/main@eca4137)
@@ -81,8 +103,14 @@ under `go movetime` and `go depth` protocols** (`bench_nodes_d8`,
 `search_mae_200ms`, oracle suite unchanged — any delta is a bug), and
 (b) be validated **only** with exclusive clock-protocol tests
 (`go wtime/btime`) in exclusive pookie windows per METRICS.md rule 2.
-The E2-a @2500 gate-contamination incident (EXPERIMENTS.md, measurement
-hygiene section) is the standing warning for clock-game measurements.
+Standing warning from the corrections ledger: cross-run figure
+**transposition** is a recorded failure mode — CORRECTIONS.md C-08 (an
+@2500 narrative figure was actually the @1800 first-20 score from the
+same log; evidence `pookie:h1_slowloop.log` /
+`pookie:sf_baseline_elo.log`) and C-04 (the e4-a screen value 101.9
+transposed into the e5-c row) — so every clock-game figure must be
+verified against its source log before use. (The earlier unsupported
+"E2-a contamination" narrative is removed in rev 2.)
 
 ---
 
@@ -110,7 +138,7 @@ Excluded as already tried, surveyed, or claimed:
 - **PLAN.md deferred:** game-history repetition, 50-move wall edge
   cases, phantom ep hashing, null-move verification search, KING_TABLE
   endgame conversion.
-- **PERF-1 ranked perf top-10 + allocation audit** (EXPERIMENTS.md
+- **E3-perf ranked perf top-10 + allocation audit** (EXPERIMENTS.md
   performance-analysis section and `allocation_audit` metrics row;
   opt-2 / PR #10 directive): quiescence reorder + captures-only gen
   (done, E3-perf merged), stack-allocated move lists, cheaper legality
@@ -135,7 +163,7 @@ The three proposals below are outside all of the above.
    `killers: [[Option<Move>; 2]; MAX_PLY]` pattern at
    `src/search.rs:166` is the model). Note `path: Vec<u64>`
    (`src/search.rs:168`) is a known audited exception, not a model.
-3. **Simple lean Rust**, array board preserved; no bitboards (PERF-1:
+3. **Simple lean Rust**, array board preserved; no bitboards (E3-perf:
    bitboard rewrite is a separate experiment only).
 4. **AGPL ideas-only:** external projects are mechanisms and published
    parameters only; no external code is copied or translated.
@@ -183,10 +211,18 @@ not implement from this document).
      while keeping the fail-hard low side is a non-standard mixed
      scheme; its TT flag semantics need design review before any code.
   4. **Mate band:** fail-soft returns can exceed beta; verify no
-     window-clamp value (±INF = ±1_000_000_000, `src/search.rs` INF
-     const) can reach a store under the new scheme — `tt.rs:92-108`
-     (`store_score`/`probe_score`) normalizes |score| > MATE_SCORE/2 as
-     mate, so any clamp leak would corrupt mate scores.
+     window-clamp value (±INF = ±1_000_000_000, `src/search.rs:20` INF
+     const) can reach a store under the new scheme —
+     `tt.rs:92-100` (`store_score`) / `tt.rs:103-111` (`probe_score`)
+     normalize |score| > MATE_SCORE/2 as mate, so any clamp leak would
+     corrupt mate scores.
+  5. **Root Exact-store consistency:** the root stores `Flag::Exact` at
+     `src/search.rs:207` with `ply = 0`, while interior Exact stores
+     (`:320-322`) use the node `ply`; mate normalization differs
+     accordingly (`store_score(score, 0)` vs `store_score(score, ply)`,
+     `tt.rs:92-100`). Root scores are full-window and change differently
+     under fail-soft, so a design must keep root and interior Exact
+     semantics consistent.
 - **Metrics if ever unblocked:** `bench_nodes_d8` (contention-immune;
   expect ≤ main) + pre-registered score-delta tolerance vs
   main-reference (fail-soft changes cutoff-node scores by design;
@@ -201,7 +237,12 @@ not implement from this document).
 
 **Status: PROPOSED — ply indexing, caps, and qsearch interaction
 UNVERIFIED pending code review (§0.2). Targets the documented
-"tactical miss (horizon)" loss class (ANALYSIS.md game 6).**
+"tactical miss (horizon)" loss class — **cross-branch evidence**:
+ANALYSIS.md game 6 row (ANALYSIS.md:37 and :98, "…f6 kick + …Rxh5 wins
+the pawn"), from PR #11 branch `loss-analysis-e8-prep`, commit
+`049e07a97349b920bc49348e46dd92cb0406332c` ("Add loss-driven analysis
+report, game PGNs, and analysis tooling") — **not merged to main** at
+time of writing; recorded here per records hygiene.**
 
 - **Sources:** https://chessprogramming.org/Recapture_Extensions ·
   https://www.chessprogramming.org/Capture_Extensions ·
@@ -230,6 +271,37 @@ UNVERIFIED pending code review (§0.2). Targets the documented
   instead of `depth - 1`; per-path extension counter capped at 1–2;
   root call site (`:187-207`) initializes the slot. ~10–15 lines.
   Alternative: pass prev-target as a `negamax` parameter (`:214-222`).
+- **Design requirements added in rev 2 review (all UNVERIFIED pending
+  code review):**
+  - **Null-subtree stale-slot / sentinel:** per-ply prev-target slots
+    can hold stale values from sibling subtrees when read inside the
+    null subtree (`src/search.rs:262-282` searches at `ply + 1` with
+    `allow_null = false`); the design must write a sentinel (e.g., -1)
+    on null entry or pass prev-target as a parameter so the null
+    subtree never reads a stale slot.
+  - **Per-path counter recompute discipline:** the extension counter
+    must follow push/pop discipline like `path` (`src/search.rs:168`) —
+    restored on every return path (`:255`, `:282`, `:310`, `:327`) or
+    passed as a parameter — never left stale across sibling moves.
+  - **Depth-threshold alignment:** the proposed `depth >= 2` must be
+    aligned with existing depth constants — `NULL_MOVE_MIN_DEPTH = 3`
+    (`src/search.rs:40`, used at `:263`) and the `depth == 0` →
+    quiescence transition (`:227`); the threshold must be justified
+    against these, not chosen ad hoc.
+  - **TT depth semantics:** stores record `depth` (`:309`, `:322`,
+    `:325`) and probes compare `entry.depth >= depth` (`:247`); the
+    design must specify whether an extended search stores the original
+    or the extended depth, since this changes cutoff eligibility and
+    depth-preferred replacement (`src/tt.rs:76`).
+  - **Indexing:** raw `ply` vs the clamped `ply_index` used for killers
+    (`:287`); `MAX_PLY` boundary (`:26`).
+  - **En-passant target semantics:** for an en-passant capture,
+    `m.target()` is the ep destination square, not the captured pawn's
+    square (the captured pawn sits behind the target; `is_en_passant`
+    at `src/board/mod.rs:341`, ep capture handling in `make_move` at
+    `src/board/mod.rs:415-417`) — "same target square" recapture
+    detection must define ep semantics (exclude ep, or use
+    captured-square semantics).
 - **Consistent fast validation metric:** contention-immune fixed-depth
   **tactical EPD solve-rate** (WAC-style subset at d6/d8; bestmove must
   match solution — should rise) + oracle suite unchanged +
@@ -268,15 +340,50 @@ UNVERIFIED pending code review (§0.2). Targets the documented
   blunders happen; the one search lever that can convert at real time
   controls even when fixed-depth node savings don't (E3 finding).
 - **Smallest code mutation (sketch):** ~20–30 lines, scalars only —
-  `src/uci.rs:341-360` (time_limit selection; clock branch
+  `src/uci.rs:341-362` (time_limit selection; clock branch
   `:345-356`) computes the hard cap at `go` time; `src/search.rs:98`
   (deadline init) / `:160` (deadline field) / `:426-427` (clock check in
   `enter_node`, `:420-433`) allow a bounded mid-search deadline
   extension; `src/search.rs:111-140` (iterative-deepening loop in
   `search_with_tt`, `:88`) gains `prev_score` / `prev_best` /
   `stable_count` scalar fields on `Searcher` (`:158-168`). `go movetime`
-  and `go depth` paths (`src/uci.rs:343-344`, `:358-359`) stay on the
-  exact existing code path.
+  (`src/uci.rs:343-344`) and `go depth` / bare-`go` (`:360-361`) paths
+  stay on the exact existing code path; the `infinite` path
+  (`:341-342`, `time_limit = None` — client ends with `stop`) and the
+  fail-safe path (`:357-359`, `FAIL_SAFE_MOVETIME_MS` = 100 ms, `:37`)
+  are explicitly **excluded** from any panic extension.
+- **Design requirements added in rev 2 review (clock card):**
+  - **GoParams protocol-origin flag — currently NOT implementable as
+    sketched:** `GoParams` (`src/uci.rs:45-48`) carries only `max_depth`
+    and `time_limit`, and `Searcher` receives only
+    `time_limit: Option<Duration>` (`src/search.rs:88-98`), so the
+    search cannot distinguish a movetime-origin limit from a
+    clock-origin limit. A protocol-origin flag must be added to
+    `GoParams` and threaded through `spawn_search`
+    (`src/uci.rs:183-207`) into `search_with_tt` (`src/search.rs:88`)
+    before any panic extension can be gated correctly.
+  - **Instant re-clamp / overflow guard:** deadline init is
+    `Instant::now() + limit` (`src/search.rs:98`); a mid-search
+    extension must re-clamp against the hard cap and guard `Instant`
+    arithmetic overflow (`Instant + Duration` panics on overflow).
+    `MAX_MOVETIME_MS` (`src/uci.rs:41`) clamps input only.
+  - **4096-node clock-check cadence / overshoot:**
+    `CLOCK_CHECK_NODES = 4096` (`src/search.rs:31`), checked at `:425`
+    (`is_multiple_of`); deadline changes take effect only at the next
+    check, so any deadline overshoots by up to 4096 nodes. An extension
+    smaller than the cadence overshoot is meaningless, and the current
+    overshoot behavior on movetime/depth paths must be preserved for
+    the identity requirement.
+  - **Infinite / fail-safe exclusions:** `infinite` (`src/uci.rs:341-342`)
+    and fail-safe (`:357-359`) paths must never receive a panic
+    extension (see mutation sketch above).
+  - **Fail-hard signal caveat:** the score-drop panic signal compares
+    iteration scores, but under fail-hard the returned scores are
+    window-clamped (`src/search.rs:282`, `:310`, `:327`), so an
+    iteration-to-iteration "drop" can be a clamping artifact rather
+    than a real evaluation change. The signal is contaminated unless/
+    until fail-soft (proposal #2, BLOCKED §3) is designed; this caveat
+    must be pre-registered with any clock experiment.
 - **Consistent fast validation metric:** identity guards first — under
   `go movetime` / `go depth`, `bench_nodes_d8`, `search_mae_200ms`, and
   the oracle suite must be **byte-identical** (any delta = bug). Clock
@@ -287,11 +394,13 @@ UNVERIFIED pending code review (§0.2). Targets the documented
 - **Likely risks:** eval-limited noise (score drops may be eval error;
   panic time can burn clock chasing noise — small factor, hard cap,
   pre-registered); all timing metrics contention-sensitive (METRICS.md
-  rule 2; E2-a @2500 contamination incident); stop-path correctness (a
-  stopped search must never benefit from an extended deadline —
-  existing `stop_worker`/`join_worker` guards at `src/uci.rs:169-179`
-  re-verified); `tools/match.py` drives fixed movetime only, so the
-  clock protocol itself needs a test before any strength claim.
+  rule 2; cross-run figure transposition is a recorded failure mode —
+  CORRECTIONS.md C-08/C-04, verify every figure against its source
+  log); stop-path correctness (a stopped search must never benefit from
+  an extended deadline — existing `stop_worker`/`join_worker` guards at
+  `src/uci.rs:169-179` re-verified); `tools/match.py` drives fixed
+  movetime only, so the clock protocol itself needs a test before any
+  strength claim.
 
 ---
 
@@ -326,12 +435,21 @@ strength metric) · `bench_nodes_d8` (contention-immune) ·
 - https://github.com/changcheng967/Luminex/pull/18
 
 Local records used for the overlap filter (read-only): `EXPERIMENTS.md`
-(incl. PERF-1 performance analysis and allocation audit),
+(incl. E3-perf performance analysis and allocation audit),
 `experiments.jsonl` (E3-final-verdicts, E4 verdicts),
 `experiments/e4/*` (research + reviews), `experiments/scout2.md`,
 `experiments/scout3.md`, `experiments/scout3-cards.md`,
 `experiments/icca-scout.md`, `METRICS.md`, `PLAN.md`, `BASELINE_E3.md`,
 `BASELINE_E4.md`, and `src/{search,uci,tt}.rs` at origin/main@eca4137.
+
+Additional records cited in rev 2 (read-only): `CORRECTIONS.md` C-08
+and C-04 (cross-run figure transposition; evidence
+`pookie:h1_slowloop.log`, `pookie:sf_baseline_elo.log`,
+`pookie:part3_chain.log`; main-merge worktree records) · ANALYSIS.md
+game 6 row (ANALYSIS.md:37 and :98, "tactical miss (horizon)") —
+cross-branch evidence from PR #11, branch `loss-analysis-e8-prep`,
+commit `049e07a97349b920bc49348e46dd92cb0406332c`; not merged to main
+at time of writing.
 
 ---
 
