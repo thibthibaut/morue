@@ -1165,6 +1165,10 @@ mod tests {
             // Bishop-pair imbalances: the bonus must stay color-symmetric
             "4k3/8/8/8/8/8/8/B3K2B w - - 0 1",
             "b3k3/8/8/8/8/8/8/B3K2B w - - 0 1",
+            // Passed pawns (E5-a): rank bonus, king distance, unstoppable
+            "4k3/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "7k/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/P7/P7/4K3 w - - 0 1",
         ];
         for fen in fens {
             let board = Board::from_fen(fen).unwrap();
@@ -1187,8 +1191,14 @@ mod tests {
             ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10
             ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 505),  // R d1: 500 + 5
             ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 905), // Q b3: 900 + 5
-            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5
-            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 105),  // P a2: 100 + 5
+            // P b3: 100 - 5, plus the passed-pawn term (E5-a2): b3 is
+            // passed (no black pawns), relative rank 1 -> endgame 18,
+            // black king e8 sits at Chebyshev distance 3 from the
+            // promotion square b8 -> 75% -> 13 (18*75/100 truncates)
+            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 108),
+            // P a2: 100 + 5, plus passed-pawn term: relative rank 0 ->
+            // endgame 10, king e8 at distance 4 from a8 -> 100%
+            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 115),
         ];
         for (fen, expected) in cases {
             let board = Board::from_fen(fen).unwrap();
@@ -1209,23 +1219,33 @@ mod tests {
 
     #[test]
     fn test_eval_capture() {
-        // Symmetric pawns: eval 0. After exd5 the white pawn sits on d5
-        // (piece-square bonus +25) and the black pawn is gone
+        // Symmetric pawns: eval 0. Neither pawn is passed: the white
+        // e4 pawn has the black d5 pawn ahead on an adjacent file, and
+        // the black d5 pawn has the white e4 pawn ahead on an adjacent
+        // file, so the passed-pawn term stays silent on both sides.
         let board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 0, "eval before the capture");
+        // After exd5 the white pawn sits on d5 (piece-square bonus
+        // +25) and is passed (no black pawns left): relative rank 3 ->
+        // endgame 40, but the black king e8 is at Chebyshev distance 1
+        // from the promotion square d8 -> 25% -> 10. Total
+        // 100 + 25 + 10 = 135.
         let board = board.make_move(&find_move(&board, 28, 35, None)); // e4d5
-        assert_eq!(BasicEval.evaluate(&board), 125, "eval after exd5");
+        assert_eq!(BasicEval.evaluate(&board), 135, "eval after exd5");
     }
 
     #[test]
     fn test_eval_promotion() {
         // White pawn on c7 (bonus +50); at phase 0 (no non-pawn
         // material) the kings cancel: K h1 reads KING_TABLE_ENDGAME[63]
-        // = 0, k a1 reads KING_TABLE_ENDGAME[0] = 0
+        // = 0, k a1 reads KING_TABLE_ENDGAME[0] = 0. The c7 pawn is
+        // passed (no black pawns): relative rank 5 -> endgame 70,
+        // black king a1 at Chebyshev distance 7 from c8 -> 100%.
+        // Total 100 + 50 + 70 = 220.
         let board = Board::from_fen("8/2P5/8/8/8/8/8/k6K w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 150, "eval before promotion");
+        assert_eq!(BasicEval.evaluate(&board), 220, "eval before promotion");
         // The promoted piece raises the phase (queen: 900, knight: 320,
-        // both below KING_TAPER_CAP), so the kings taper toward the
+        // both below PHASE_TAPER_CAP), so the kings taper toward the
         // middlegame table and net +18 (queen) resp. +6 (knight) on top
         // of the piece's own value
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
@@ -1233,9 +1253,11 @@ mod tests {
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight)));
         assert_eq!(BasicEval.evaluate(&knight), 296, "eval after c8=N");
 
-        // The black mirror: pawn on c2, kings cancel, then net -18
+        // The black mirror: pawn on c2, kings cancel. The c2 pawn is
+        // the mirror passer: same 70 endgame bonus, negated -> -220;
+        // after c1=Q the kings net -18 as above
         let board = Board::from_fen("K6k/8/8/8/8/8/2p5/8 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -150, "eval before black promotion");
+        assert_eq!(BasicEval.evaluate(&board), -220, "eval before black promotion");
         let queen = board.make_move(&find_move(&board, 10, 2, Some(Kind::Queen)));
         assert_eq!(BasicEval.evaluate(&queen), -908, "eval after c1=Q");
     }
@@ -1246,7 +1268,7 @@ mod tests {
         let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 0, "eval before castling");
 
-        // Four rooks give phase 2000, below KING_TAPER_CAP (2400), so
+        // Four rooks give phase 2000, below PHASE_TAPER_CAP (2400), so
         // the king entries taper: O-O: K g1 reads
         // (30*2000 + 0*400)/2400 = 25 against k e8's 0, R f1 adds 0;
         // O-O-O: K c1 reads (10*2000 + 0*400)/2400 = 8, R d1 adds +5
@@ -1268,12 +1290,21 @@ mod tests {
     fn test_eval_en_passant() {
         // White pawn e5 (+25), black pawn d5 (-20); at phase 0 the
         // kings cancel (K a1 reads KING_TABLE_ENDGAME[56] = 0,
-        // k h1 reads KING_TABLE_ENDGAME[7] = 0)
+        // k h1 reads KING_TABLE_ENDGAME[7] = 0). Both pawns are passed:
+        // they stand side by side on the same rank, so neither is ahead
+        // of the other. White e5: relative rank 3 -> endgame 40, black
+        // king h1 at Chebyshev distance 7 from e8 -> 100% ->
+        // 100 + 25 + 40 = 165. Black d5: relative rank 2 -> endgame 28,
+        // white king a1 at distance 3 from d1 -> 75% -> 21
+        // (28*75/100 truncates) -> -(100 + 20 + 21) = -141.
+        // Total 165 - 141 = 24.
         let board = Board::from_fen("8/8/8/3pP3/8/8/8/K6k w - d6 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 5, "eval before en passant");
-        // exd6 e.p. removes the black pawn on d5 and lands on d6 (+30)
+        assert_eq!(BasicEval.evaluate(&board), 24, "eval before en passant");
+        // exd6 e.p. removes the black pawn on d5 and lands on d6 (+30),
+        // passed: relative rank 4 -> endgame 55, king h1 at distance 7
+        // from d8 -> 100% -> 100 + 30 + 55 = 185
         let board = board.make_move(&find_move(&board, 36, 43, None));
-        assert_eq!(BasicEval.evaluate(&board), 130, "eval after en passant");
+        assert_eq!(BasicEval.evaluate(&board), 185, "eval after en passant");
     }
 
     #[test]
@@ -1357,7 +1388,7 @@ mod tests {
 
     #[test]
     fn test_eval_king_taper_endpoints() {
-        // Full material (phase 6400 >= KING_TAPER_CAP): the middlegame
+        // Full material (phase 6400 >= PHASE_TAPER_CAP): the middlegame
         // table applies exactly. Startpos with the white king and the
         // g1 knight swapped: K g1 reads KING_TABLE_MIDDLEGAME[62] = +30
         // (was 0 on e1) and N e1 reads KNIGHT_TABLE[60] = -30 (was
@@ -1378,7 +1409,7 @@ mod tests {
     fn test_eval_king_taper_intermediate_phase() {
         // White K g1 vs black k e8 plus one mirrored rook pair (which
         // cancels exactly): phase = 2 * 500 = 1000, below
-        // KING_TAPER_CAP (2400), so each king entry is
+        // PHASE_TAPER_CAP (2400), so each king entry is
         // (MG * 1000 + EG * 1400) / 2400. K g1 reads index 62:
         // (30*1000 + 0*1400)/2400 = 12 (truncating 12.5); k e8 reads
         // index 60: 0 in both tables
@@ -1388,6 +1419,194 @@ mod tests {
             12,
             "intermediate phase must interpolate both king tables"
         );
+    }
+
+    // ---- Passed pawns (experiment E5-a2: tapered + king distance,
+    // NO unstoppable term, halved rank table) ----
+    // All pinned values below are hand-computed from material + PST +
+    // the passed-pawn term with gene A2 (PASSED_PAWN_MG =
+    // [5,8,13,20,28,35], PASSED_PAWN_EG = [10,18,28,40,55,70],
+    // king-distance percentages [0,25,50,75,100,...], no unstoppable
+    // term) and were cross-checked against the binary's --eval mode.
+
+    #[test]
+    fn test_eval_passed_pawn_rank_and_taper() {
+        // Phase 0 (bare kings + pawn): the endgame table applies
+        // exactly. White pawn a5, black king e8 (Chebyshev distance 4
+        // from a8 -> 100%): 100 + 5 (PST) + 40 (rel rank 3) = 145
+        let board = Board::from_fen("4k3/8/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 145, "endgame rank bonus");
+
+        // Same passer at intermediate phase: add a white rook a1
+        // (phase 500). The rank bonus tapers: (20*500 + 40*1900)/2400
+        // = 35 (truncating 35.83); king distance still 100%. Rook a1
+        // reads ROOK_TABLE[56] = 0; both kings read index 60 = 0 in
+        // both tables. Total 500 + 100 + 5 + 35 = 640
+        let board = Board::from_fen("4k3/8/8/P7/8/8/8/R3K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 640, "tapered rank bonus");
+
+        // Same passer at full middlegame phase (3300 >= PHASE_TAPER_CAP):
+        // the middlegame table applies exactly -> rel rank 3 = 20.
+        // White: pawn a5 (100+5+20), Q d1 (900-10), R a1 (500+0),
+        // R h1 (500+0), K e1 (20000+0); Black: q d8 (900-10),
+        // k e8 (20000+0), r h8 (500+0). Total 625
+        let board = Board::from_fen("3qk2r/8/8/P7/8/8/8/R2QK2R w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 625, "middlegame rank bonus");
+    }
+
+    #[test]
+    fn test_eval_passed_pawn_king_distance() {
+        // The same white passer a5 (rel rank 3, endgame 40 at phase 0,
+        // PST +5) against defending kings at growing Chebyshev distance
+        // from the promotion square a8; the rank bonus scales by
+        // [0,25,50,75,100] percent:
+        // king ON a8 (distance 0): 0% -> 100 + 5 + 0 = 105
+        let board = Board::from_fen("k7/8/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 105, "king on the promotion square");
+        // king b8 (distance 1): 25% -> 40*25/100 = 10 -> 115
+        let board = Board::from_fen("1k6/8/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 115, "king at distance 1");
+        // king c8 (distance 2): 50% -> 20 -> 125
+        let board = Board::from_fen("2k5/8/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 125, "king at distance 2");
+        // king b7 (distance 1 from a8, inside the square): 25% -> 10
+        // -> 115
+        let board = Board::from_fen("8/1k6/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 115, "king inside the square");
+        // king e8 (distance 4): 100% -> 40 -> 145 (pinned above).
+        // king h8 (distance 7): also 100% -> 40 -> 145. E5-a2 has NO
+        // unstoppable term: a far king adds no flat bonus, so the h8
+        // and e8 positions score identically
+        let board = Board::from_fen("7k/8/8/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 145, "far king: no unstoppable bonus");
+
+        // Defender material is irrelevant without the unstoppable
+        // gate: the same position plus a black knight h6 only adds
+        // the knight's own value (phase 320 tapers the rank bonus to
+        // (20*320 + 40*2080)/2400 = 37, and k h8 reads the tapered
+        // king table: (20*320)/2400 = 2). Pawn 100+5+37 = 142,
+        // knight -(320-30) = -290, king -2 -> -150
+        let board = Board::from_fen("7k/8/7n/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(
+            BasicEval.evaluate(&board),
+            -150,
+            "defender material only adds its own value"
+        );
+    }
+
+    #[test]
+    fn test_eval_passed_pawn_detection_edges() {
+        // Doubled pawns on the same file: only the FRONT twin is
+        // passed. White pawns a2 + a3, no black pawns: a3 is passed
+        // (rel rank 1 -> endgame 18, king e8 at distance 4 from a8 ->
+        // 100%) -> 100 + 5 + 18 = 123; a2 has its own pawn ahead on
+        // the same file -> not passed -> 100 + 5 = 105. Total 228. If
+        // the back twin wrongly scored, the total would be 228 + 10 =
+        // 238
+        let board = Board::from_fen("4k3/8/8/8/8/P7/P7/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 228, "doubled pawns: front twin only");
+        // The single-pawn references: a3 alone = 123, a2 alone = 115
+        // (rel rank 0 -> endgame 10), and 123 + 105 = 228 confirms the
+        // back twin adds only material + PST
+        let board = Board::from_fen("4k3/8/8/8/8/P7/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 123, "front twin alone");
+        let board = Board::from_fen("4k3/8/8/8/8/8/P7/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 115, "back twin alone");
+
+        // Connected passers on adjacent files are BOTH passed: white
+        // pawns a5 + b5. a5: rel 3 -> 40, king e8 at distance 4 from
+        // a8 -> 100% -> 145. b5: rel 3 -> 40, king at distance 3 from
+        // b8 -> 75% -> 30 -> 100 + 5 + 30 = 135. Total 280
+        let board = Board::from_fen("4k3/8/8/PP6/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 280, "connected passers");
+
+        // An enemy pawn AHEAD on an adjacent file blocks the passer,
+        // one BEHIND does not. White pawns a4 + a2, black pawn b3:
+        // a4 is passed (b3 is behind it) -> rel 2 -> endgame 28, king
+        // e8 at distance 4 -> 100% -> 100 + 0 + 28 = 128; a2 is NOT
+        // passed (b3 ahead on an adjacent file) -> 100 + 5 = 105; the
+        // black b3 is not passed either (a2 ahead on an adjacent
+        // file) -> -(100 + 10) = -110. Total 123
+        let board = Board::from_fen("4k3/8/8/8/P7/1p6/P7/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 123, "adjacent file ahead vs behind");
+
+        // A passer blocked by an enemy rook on the square directly
+        // ahead is still passed (the definition is pawn-based) and
+        // keeps the rank bonus. White a5 vs black rook a6: phase 500
+        // tapers the bonus to (20*500 + 40*1900)/2400 = 35, king e8
+        // at distance 4 -> 100% -> pawn 100 + 5 + 35 = 140; rook a6
+        // reads ROOK_TABLE[40] = -5 -> -495. Total -355
+        let board = Board::from_fen("4k3/8/r7/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -355, "passer blocked by an enemy rook");
+
+        // A passer blocked by its OWN piece is still passed (only own
+        // PAWNS ahead on the same file exclude it). White a5 + own
+        // knight a6: phase 320 tapers the bonus to
+        // (20*320 + 40*2080)/2400 = 37 -> pawn 100 + 5 + 37 = 142;
+        // knight a6 reads KNIGHT_TABLE[16] = -30 -> 290. Total 432
+        let board = Board::from_fen("4k3/8/N7/P7/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 432, "passer blocked by its own piece");
+
+        // A black pawn on the first rank (only reachable through an
+        // invalid FEN) is inert: relative rank 6 is out of the table,
+        // so it earns material + PST only, no passer bonus and no
+        // panic: -(100 + 0) = -100
+        let board = Board::from_fen("8/8/8/8/8/8/8/p7 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -100, "inert first-rank pawn");
+    }
+
+    #[test]
+    fn test_eval_passed_pawn_mirror_symmetry() {
+        // Every pinned passer position must evaluate to the negated
+        // score under the color mirror (vertical flip + color swap),
+        // including the king-distance term
+        let fens = [
+            "4k3/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/P7/8/8/8/R3K3 w - - 0 1",
+            "3qk2r/8/8/P7/8/8/8/R2QK2R w - - 0 1",
+            "k7/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "1k6/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "2k5/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "8/1k6/8/P7/8/8/8/4K3 w - - 0 1",
+            "7k/8/8/P7/8/8/8/4K3 w - - 0 1",
+            "7k/8/7n/P7/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/P7/P7/4K3 w - - 0 1",
+            "4k3/8/8/PP6/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/P7/1p6/P7/4K3 w - - 0 1",
+            "4k3/8/r7/P7/8/8/8/4K3 w - - 0 1",
+            "4k3/8/N7/P7/8/8/8/4K3 w - - 0 1",
+            "8/2P5/8/8/8/8/8/k6K w - - 0 1",
+            "8/8/8/3pP3/8/8/8/K6k w - d6 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "passed-pawn mirror symmetry failed for {fen}"
+            );
+        }
+        // Explicit black-perspective pins: the mirrors of the a2 and
+        // the far-king a5 positions
+        let board = Board::from_fen("4k3/p7/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -115, "black passer mirror");
+        let board = Board::from_fen("4k3/8/8/8/p7/8/8/7K b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -145, "black far-king mirror");
+        // The black doubled-pawn mirror of the 228 position
+        let board = Board::from_fen("4k3/p7/p7/8/8/8/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -228, "black doubled mirror");
+    }
+
+    #[test]
+    fn test_eval_passed_pawn_turn_independence() {
+        // The passed-pawn term never reads the side to move: same
+        // position, both turns, same score
+        for turn in ["w", "b"] {
+            let fen = format!("4k3/8/8/P7/8/8/8/4K3 {turn} - - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), 145, "eval mismatch for {fen}");
+        }
     }
 
     // Builds a bare-kings FEN with the white K on board square `white`
@@ -1487,7 +1706,7 @@ mod tests {
 
     #[test]
     fn test_eval_king_taper_cap_boundary() {
-        // Phase exactly KING_TAPER_CAP (Q + 3R = 2400): the middlegame
+        // Phase exactly PHASE_TAPER_CAP (Q + 3R = 2400): the middlegame
         // table applies exactly. Pins the cap value — a cap of 2401
         // would interpolate and score 2434 instead of 2435 (both
         // verified against the release binary).
