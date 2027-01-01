@@ -202,3 +202,15 @@ branch `e7b-t1-occupied`; binary probed to confirm gene b):
   of gene a's bucket gain (1.48 of 2.81 cp) in exchange for semantic
   cleanliness: no attack semantics remain in the eval and the diff
   shrinks (square_attacked_by deleted).
+
+## 10. Candidate status (post-rebase, e5b-review conditional-GO)
+
+Branch `e7b-t1-occupied` rebased onto `origin/main` @ `fdde0c3`; code
+head `fa52243` (pre-rebase `30dca2a`; src blobs unchanged, diff
+byte-identical). Published as a **CANDIDATE — NOT MERGE APPROVED** PR.
+Full results, the recovered 10–19pc bucket (139.94 cp, n=18,595,
+−0.33% vs baseline 140.4), all required disclosures, and the
+pre-committed G1 fixed-depth gate / G2 fresh-232k bars live in
+`E7b-LOG.md` (candidate addendum, sections R1–R4/G1/G2). Gene a
+(branch `e7b-t1` @ `f5d1ba1`; intermediate commit `36265e2` in this
+history) remains **DO-NOT-SCREEN**.
