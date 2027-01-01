@@ -301,8 +301,35 @@ def test_critical_first_sample():
     assert all(f in out for f in crit)  # every critical FEN always kept
     # no sampling needed -> original order preserved
     assert e8_common.critical_first_sample(fens, crit, 100) == fens
-    # more criticals than slots -> first n criticals
-    assert e8_common.critical_first_sample(fens, crit, 3) == crit[:3]
+    # exactly n criticals -> all kept, no rest
+    assert e8_common.critical_first_sample(fens, crit, 5) == crit
+    # MORE criticals than n -> LOUD ToolError, never silent crit[:n]
+    # (re-review fix: old code returned crit[:n] while claiming all kept)
+    with pytest.raises(ToolError, match="critical FENs exceed n=3"):
+        e8_common.critical_first_sample(fens, crit, 3)
+    with pytest.raises(ToolError, match="--n 5"):
+        e8_common.critical_first_sample(fens, crit, 4)
+
+
+def test_eval_compare_crit_overflow_loud(tmp_path, monkeypatch):
+    """main-level: more criticals than --n must raise ToolError (never silently
+    drop criticals while claiming all kept)."""
+    fens = make_fens(35)
+    loss = tmp_path / "loss.fen"
+    crit = tmp_path / "crit.fen"
+    loss.write_text("\n".join(fens[:23]) + "\n")
+    crit.write_text("\n".join(fens[23:]) + "\n")  # 12 criticals
+    monkeypatch.setattr(ec, "morue_static_batch", lambda fs: [100] * len(fs))
+    monkeypatch.setattr(ec, "sf_static_batch", lambda fs, chunk=40: [40] * len(fs))
+    with pytest.raises(ToolError, match="critical FENs exceed n=10"):
+        ec.main(["--positions", str(loss), str(crit), "--out", str(tmp_path / "o"),
+                 "--n", "10"])
+    # re-run with n >= #criticals works and keeps all 12
+    ec.main(["--positions", str(loss), str(crit), "--out", str(tmp_path / "o"),
+             "--n", "12"])
+    data = json.loads((tmp_path / "o" / "eval_compare.json").read_text())
+    assert data["n"] == 12
+    assert sorted(data["critical_fens_kept"]) == sorted(fens[23:])
 
 
 # ------------------------------- loss_bench raw search -------------------------------
@@ -622,3 +649,50 @@ def test_decompose_drift_and_error_exit_codes(monkeypatch, capsys):
     monkeypatch.setattr(dec.subprocess, "run", fake_with(""))  # 0 lines for 1 fen
     with pytest.raises(ToolError, match="output length"):
         dec.main([START])
+
+
+# ------------------------------- make_report join -------------------------------
+
+def _synthetic_rep(game_idx):
+    return {"game_idx": game_idx, "suite": "book", "sf_elo": 1800, "morue_white": True,
+            "result": "0-1", "plies": 40, "pgn": "x.pgn", "start_fen": START,
+            "max_swing_cp": 150, "n_morue_plies_scanned": 3,
+            "critical": None, "critical_is_max_swing_fallback": False}
+
+
+def test_make_report_missing_game_idx_toolerror(tmp_path):
+    """Re-review fix: raw KeyError on the results.json join is wrapped in a
+    clear ToolError (report idx absent, report missing key, results missing key)."""
+    games = tmp_path / "games"
+    ana = tmp_path / "analysis"
+    games.mkdir()
+    ana.mkdir()
+    results = [{"game_idx": 0, "suite": "book", "sf_elo": 1800, "morue_white": True,
+                "result": "0-1", "fen": START, "plies": 40, "pgn": "x.pgn"}]
+    (games / "results.json").write_text(json.dumps(results))
+
+    # 1) report references a game_idx absent from results.json
+    (ana / "analysis.json").write_text(json.dumps([_synthetic_rep(99)]))
+    with pytest.raises(ToolError, match="game_idx 99 not found"):
+        mr.main(["--games", str(games), "--analysis", str(ana)])
+
+    # 2) report entry missing the game_idx key entirely
+    bad = _synthetic_rep(0)
+    del bad["game_idx"]
+    (ana / "analysis.json").write_text(json.dumps([bad]))
+    with pytest.raises(ToolError, match="report entry.*missing 'game_idx'"):
+        mr.main(["--games", str(games), "--analysis", str(ana)])
+
+    # 3) results.json entry missing game_idx
+    (games / "results.json").write_text(json.dumps([{"suite": "book"}]))
+    (ana / "analysis.json").write_text(json.dumps([_synthetic_rep(0)]))
+    with pytest.raises(ToolError, match="results.json is missing 'game_idx'"):
+        mr.main(["--games", str(games), "--analysis", str(ana)])
+
+    # 4) matching join still works end-to-end (critical=None -> skipped row)
+    (games / "results.json").write_text(json.dumps(results))
+    (ana / "analysis.json").write_text(json.dumps([_synthetic_rep(0)]))
+    mr.main(["--games", str(games), "--analysis", str(ana)])
+    assert (ana / "losses.md").exists()
+    assert (ana / "analysis_classified.json").exists()
+    assert not list(ana.glob(".*.tmp.*"))  # atomic writes preserved

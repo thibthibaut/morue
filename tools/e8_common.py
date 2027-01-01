@@ -411,7 +411,11 @@ def critical_first_sample(all_fens, critical_fens, n):
     """Critical-first sampling: every critical FEN is always kept; remaining
     slots are filled by even sampling from the non-critical rest (deduped,
     order-preserving). If len(unique all) <= n, returns the deduped input in
-    original order (no sampling needed)."""
+    original order (no sampling needed).
+
+    LOUD on overflow (re-review fix): if there are more critical FENs than n,
+    raises ToolError telling the caller to raise n — never silently returns
+    crit[:n] while claiming all criticals were kept."""
     seen = set()
     uniq = []
     for f in all_fens:
@@ -427,8 +431,14 @@ def critical_first_sample(all_fens, critical_fens, n):
             crit_seen.add(f)
             crit.append(f)
     rest = [f for f in uniq if f not in crit_seen]
-    if len(crit) >= n:
-        return crit[:n]
+    if len(crit) > n:
+        raise ToolError(
+            f"critical_first_sample: {len(crit)} critical FENs exceed n={n} — "
+            f"refusing to silently drop criticals (the old code returned crit[:n] "
+            f"while claiming all criticals were kept). Re-run with n >= {len(crit)} "
+            f"(e.g. --n {len(crit)}).")
+    if len(crit) == n:
+        return crit
     slots = n - len(crit)
     if len(rest) <= slots:
         return crit + rest

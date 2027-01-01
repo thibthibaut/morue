@@ -22,6 +22,7 @@ from pathlib import Path
 import chess
 
 import e8_common
+from e8_common import ToolError
 
 PIECE_V = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
            chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}
@@ -109,13 +110,28 @@ def main(argv=None):
 
     results = json.load(open(Path(args.games) / "results.json"))
     reports = json.load(open(Path(args.analysis) / "analysis.json"))
-    by_idx = {r["game_idx"]: r for r in results}
+    by_idx = {}
+    for r in results:
+        if "game_idx" not in r:
+            raise ToolError(f"make_report: entry in {args.games}/results.json is missing "
+                            f"'game_idx' (keys: {sorted(r.keys())}) — cannot join reports")
+        by_idx[r["game_idx"]] = r
 
     lines = ["# Per-loss critical positions\n",
              "| # | suite | SF Elo | morue | result | ply | critical FEN | morue move | SF best | swing (cp) | morue static | SF static | static diff | pieces | class |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     classes = {}
     for rep in reports:
+        if "game_idx" not in rep:
+            raise ToolError(f"make_report: report entry in {args.analysis}/analysis.json is "
+                            f"missing 'game_idx' (keys: {sorted(rep.keys())}) — cannot join "
+                            f"with results.json")
+        if rep["game_idx"] not in by_idx:
+            raise ToolError(f"make_report: report game_idx {rep['game_idx']} not found in "
+                            f"{args.games}/results.json (available game_idx: {sorted(by_idx)}) — "
+                            f"analysis.json and results.json are out of sync; re-run "
+                            f"analyze_losses.py or restore the matching results.json "
+                            f"(raw KeyError wrapped as ToolError per re-review)")
         r = by_idx[rep["game_idx"]]
         crit = rep["critical"]
         if not crit:

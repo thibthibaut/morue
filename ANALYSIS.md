@@ -4,6 +4,15 @@ Date: 2027-01-01 (local Mac). Analyst worktree: `/Users/thibaut/ws/morue-analysi
 Engine under test: `/Users/thibaut/ws/morue-main-ref/moruesec` (reference binary, BasicEval = material + Simplified-Eval PSTs + tapered king + count-based bishop pair).
 Opponent: Stockfish 19 (`/opt/homebrew/opt/stockfish/bin/stockfish`), UCI_Elo-limited.
 
+> **DATA CAVEAT (added in the independent re-review of the tools-hardening rev):**
+> **game_09 hit the 160-ply cap and was adjudicated — NOT a real draw.** All 24
+> historical games lack `termination`/`adjudicated` fields and **all historical
+> outputs in this PR predate the tooling hardening**, so the old draw/win-rate
+> counts include this misclassification: recorded **6W-5L-13D** should be read as
+> **6W-5L-12D + 1 adjudicated (game_09)**. See **`games/README.md`** (data-adjacent
+> note next to `results.json`) for full details. Historical files are preserved
+> as-is, not rewritten.
+
 ## 0. Caveats — timing noise (read first)
 
 - The machine is shared: **load average during the match was 15.2–34.1 on 8 cores (mean 20.7)**. Both engines ran single-threaded with `movetime 150ms`; under this load achieved search depth is lower and noisier than on an idle machine. Treat game outcomes as indicative, not precise.
