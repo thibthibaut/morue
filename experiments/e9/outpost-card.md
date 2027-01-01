@@ -162,8 +162,14 @@ day (A/B perspective rule), not hardcoded from older commits.
 2. **Search guard**: `search_mae_200ms` within the A4 **+2%** band (pookie,
    exclusive window).
 3. **Sealed evaluation via the ACTUAL fresh-holdout protocol** — not a new
-   seed or md5. Cited exactly from `FRESH_HOLDOUT_PROTOCOL.md`
-   (morue-holdout worktree; sampler `tools/sample_fresh_holdout.py`):
+   seed or md5, not a new panel. Cited from `FRESH_HOLDOUT_PROTOCOL.md`
+   **as rebased by PR #27** (branch `fresh-holdout-protocol`, rebased onto
+   `origin/main` @ `eca4137`; sampler `tools/sample_fresh_holdout.py`;
+   26/26 synthetic tests passed + independent sign-off; NO SCAN RUN).
+   PR #27 terminology is operative: manifest terminology is **approved v3**,
+   expected SHA/count remain explicit master arguments (no audit values
+   hardcoded), and the `production_destination_guard` metadata field is
+   documented. Protocol body:
    - **Seed `20270101`** (`rng = random.Random(20270101)`).
    - **Algorithm R**, exactly as pre-registered: reservoir `n = 232000`;
      for each post-initial eligible row with 1-based eligible-stream index
@@ -173,11 +179,17 @@ day (A/B perspective rule), not hardcoded from older commits.
      reservoir slot order is output order.
    - **Approved exclusions** (applied before the reservoir): public
      `~/data/panel_exclusions.fen` — must verify against the master-supplied
-     **approved v2 manifest** `--exclusions-sha256` and `--exclusions-count`
-     (mismatch or missing value aborts; no stale v1 values hardcoded) — plus
-     every normalized key in old sealed `~/data/sample_heldout.tsv`;
-     `verification_overlap` between the output and the union of both key
-     sets must be exactly **0**.
+     **approved v3 manifest** (PR #26, branch `panel-exclusions`): **47,020
+     keys**, SHA-256
+     `da383f5dc4d8397ee8e3f3c14b958b34b955d1530e68b7cfa78692454214b526`
+     (true superset of v1: 233 added, `missing_v1 = 0`; master-measured
+     aggregate controls `heldout_overlap=0`, `self=47020`, `dev=46553`;
+     supersedes the earlier v2 file). The production run still takes these
+     as explicit `--exclusions-sha256` / `--exclusions-count` master
+     arguments — mismatch or missing value aborts; no audit values are
+     hardcoded in the sampler (PR #27 rule) — plus every normalized key in
+     old sealed `~/data/sample_heldout.tsv`; `verification_overlap` between
+     the output and the union of both key sets must be exactly **0**.
    - Label rules as pre-registered there: primary PV `pvs[0]` only;
      per-entry filter `depth >= 30`, nonempty `pvs`, integer `cp`,
      `|cp| <= 2000` (boundaries accepted); deepest qualifying entry, ties
@@ -257,7 +269,7 @@ a mailbox board), all rook/pawn/king-safety terms (closed lines / E8 cards).
 | dead-draw inflation guard | detector precondition is inert on the whole known dead-draw family (§4 explicit FEN audit) + cohort diff==0 test + equal-bucket +2% band |
 | jobs ≤ 2, one CPU token | fast loop fixed to a single machine, `--jobs 2`, no parallel gate farms (§6a) |
 | fast loop ≤ 15 min | §6a budget table; strength gates moved to §6b |
-| actual fresh-holdout protocol | §6b.3 cites seed 20270101, Algorithm R, approved exclusions verbatim from `FRESH_HOLDOUT_PROTOCOL.md` — no new seed/md5 invented |
+| actual fresh-holdout protocol | §6b.3 cites seed 20270101, Algorithm R, approved **v3** exclusions (PR #26 artifact, PR #27 rebased terminology) per `FRESH_HOLDOUT_PROTOCOL.md` — no new seed/md5, no new panel |
 
 ---
 
