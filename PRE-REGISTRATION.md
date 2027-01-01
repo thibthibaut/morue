@@ -105,10 +105,16 @@ no real cargo, engines, data, or sealed files).
   `ef6efc91d086c74340bffab02767f74f225480f4`, T2
   `df106eed935491bcf228f34ca52c57816257827a`, combo
   `71b313754bc4ce521f82a354843a5450a76e93e2`.
-- Per ref: all commits verified up front, then FRESH detached worktree, HEAD +
-  clean-source verified, then sequential `cargo build --release --locked -j1`
-  into a fresh target dir; rustc/cargo versions, Cargo.lock SHA, source-tree
-  SHA, build-command SHA, build-log SHA and binary SHA-256 recorded.
+- Per ref: all commits verified up front, then FRESH disposable detached
+  worktree, HEAD + clean-source verified, tracked-source SHA recorded, then
+  `cargo generate-lockfile --offline` (the pinned refs carry no tracked
+  Cargo.lock; tracked source is never edited — post-generation status must
+  show only the untracked Cargo.lock).  ALL generated lockfiles are
+  preflighted byte-identical BEFORE any build (mismatch aborts pre-build);
+  the generated lockfile SHA is recorded separately from the tracked-source
+  SHA.  Then sequential `cargo build --release --locked -j1` into fresh clean
+  target dirs; rustc/cargo versions, build-command SHA, build-log SHA and
+  binary SHA-256 recorded.
 - Input gate: production public dev ONLY at the master-approved path
   (`~/data/sample_dev.tsv`) with SHA-256
   `beeb97c70cfb9da93073ed682572edd2855889b7bd12089f3c6b9e3af2108fc6` and

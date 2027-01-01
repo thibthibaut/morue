@@ -50,8 +50,15 @@ def main():
         print((pathlib.Path(repo) / ".fake-head").read_text().strip())
         return
     if args[:1] == ["status"]:
+        lock = pathlib.Path(repo) / "Cargo.lock"
         if env.get("FAKE_GIT_DIRTY") == "1":
             print(" M src/main.rs")
+        elif env.get("FAKE_GIT_POSTGEN_EDIT") == "1" and lock.exists():
+            print(" M src/main.rs")
+        if lock.exists():
+            print("?? Cargo.lock")
+        if env.get("FAKE_GIT_EXTRA_UNTRACKED") == "1":
+            print("?? extra.txt")
         return
     if args[:2] == ["worktree", "add"]:
         path = pathlib.Path(args[3])
@@ -59,8 +66,8 @@ def main():
         if path.exists():
             sys.exit(128)
         (path / "src").mkdir(parents=True)
+        # NOTE: no Cargo.lock — the pinned refs carry no tracked lockfile.
         (path / "Cargo.toml").write_text('[package]\nname = "fakeengine"\nversion = "0.1.0"\n')
-        (path / "Cargo.lock").write_text("# fake lock " + commit + "\n")
         (path / "src" / "main.rs").write_text("// fake source " + commit + "\n")
         head = "f" * 40 if env.get("FAKE_GIT_WRONG_HEAD") == "1" else commit
         (path / ".fake-head").write_text(head + "\n")
@@ -83,12 +90,29 @@ def main():
     if args[:1] == ["--version"]:
         print("cargo 1.85.0-fake (fake-cargo 2027-01-02)")
         return
+    if args[:2] == ["generate-lockfile", "--offline"]:
+        cwd = pathlib.Path.cwd()
+        if os.environ.get("FAKE_CARGO_GENLOCK_FAIL") == "1":
+            print("error: fake generate-lockfile failure", file=sys.stderr)
+            sys.exit(1)
+        if os.environ.get("FAKE_CARGO_LOCK_VARIANT") == "1":
+            content = "# fake generated lockfile for " + cwd.name + "\n"
+        else:
+            content = "# fake generated lockfile\nversion = 3\n"
+        (cwd / "Cargo.lock").write_text(content)
+        print("fake lockfile generated for " + cwd.name)
+        return
     if args[:1] == ["build"]:
         cwd = pathlib.Path.cwd()
         label = cwd.name
         logline("start " + label + " " + repr(time.time()))
         if os.environ.get("FAKE_CARGO_FAIL") == "1":
             print("error: fake build failure", file=sys.stderr)
+            logline("end " + label + " " + repr(time.time()))
+            sys.exit(1)
+        if not (cwd / "Cargo.lock").exists() and os.environ.get("FAKE_CARGO_ALLOW_NOLOCK") != "1":
+            # emulate `cargo build --locked`: refuse without a lockfile
+            print("error: --locked requires Cargo.lock", file=sys.stderr)
             logline("end " + label + " " + repr(time.time()))
             sys.exit(1)
         target = pathlib.Path(args[args.index("--target-dir") + 1]) if "--target-dir" in args else cwd / "target"
@@ -186,14 +210,19 @@ FIXTURE = [
 
 
 def independent_source_sha(root: Path) -> str:
-    """Independent re-implementation of the wrapper's source-tree hash."""
+    """Independent re-implementation of the wrapper's tracked-source hash.
+
+    The wrapper hashes the CLEAN worktree BEFORE lockfile generation; this
+    re-computation runs after the run, so the generated Cargo.lock is excluded
+    to reproduce the same file set.
+    """
     entries = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d != ".git" and not d.startswith("target")]
         for fn in filenames:
             full = Path(dirpath) / fn
             rel = full.relative_to(root).as_posix()
-            if rel.startswith(".git"):
+            if rel.startswith(".git") or rel == "Cargo.lock":
                 continue
             entries.append((rel, sha256_of(full)))
     entries.sort()
@@ -313,9 +342,23 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(rec["commit"], commit, msg=label)
             self.assertTrue(rec["head_verified"], msg=label)
             self.assertTrue(rec["clean_source_verified"], msg=label)
+            self.assertTrue(rec["post_generation_status_verified"], msg=label)
             self.assertEqual(rec["binary_sha256"], sha256_of(rec["binary_path"]), msg=label)
-            self.assertEqual(rec["cargo_lock_sha256"],
-                             sha256_of(Path(rec["worktree"]) / "Cargo.lock"), msg=label)
+            # generated lockfile recorded SEPARATELY from tracked-source SHA
+            lock_path = Path(rec["worktree"]) / "Cargo.lock"
+            self.assertTrue(lock_path.is_file(), msg=label)  # generated; absent from tracked source
+            self.assertEqual(rec["generated_lockfile_sha256"], sha256_of(lock_path), msg=label)
+            self.assertEqual(rec["tracked_source_sha256"],
+                             independent_source_sha(Path(rec["worktree"])), msg=label)
+            self.assertNotEqual(rec["tracked_source_sha256"], rec["generated_lockfile_sha256"],
+                                msg=label)
+            self.assertEqual(rec["generate_lockfile_command"][1:],
+                             ["generate-lockfile", "--offline"], msg=label)
+            self.assertEqual(rec["generate_lockfile_command_sha256"],
+                             hashlib.sha256(json.dumps(rec["generate_lockfile_command"]).encode()).hexdigest(),
+                             msg=label)
+            self.assertEqual(rec["generate_lockfile_log_sha256"],
+                             sha256_of(rec["generate_lockfile_log_path"]), msg=label)
             self.assertEqual(rec["build_log_sha256"], sha256_of(rec["build_log_path"]), msg=label)
             self.assertEqual(rec["build_command_sha256"],
                              hashlib.sha256(json.dumps(rec["build_command"]).encode()).hexdigest(),
@@ -324,10 +367,20 @@ class WrapperTests(unittest.TestCase):
             self.assertTrue(rec["build_command"][0].endswith("fake_cargo"))
             self.assertIn("--target-dir", rec["build_command"])
             self.assertEqual(rec["build_returncode"], 0)
-            self.assertEqual(rec["source_sha256"], independent_source_sha(Path(rec["worktree"])),
-                             msg=label)
 
-        # bindings: label -> commit -> binary SHA -> calibration JSON SHA.
+        # lockfile preflight: all generated lockfiles byte-identical, recorded once.
+        lp = prov["lockfile_preflight"]
+        self.assertTrue(lp["required_byte_identical"])
+        self.assertTrue(lp["all_byte_identical"])
+        self.assertTrue(lp["abort_before_build_on_mismatch"])
+        self.assertEqual(lp["ref_count"], 3)
+        self.assertEqual(lp["shared_generated_lockfile_sha256"],
+                         prov["refs"][0]["generated_lockfile_sha256"])
+        for rec in prov["refs"]:
+            self.assertEqual(rec["generated_lockfile_sha256"],
+                             lp["shared_generated_lockfile_sha256"], msg=rec["label"])
+
+        # bindings: label -> commit -> binary SHA -> calibration JSON SHA (+ source/lock SHAs).
         cal_sha = sha256_of(self.out_cal)
         self.assertEqual(len(prov["bindings"]), 3)
         for b, (label, commit) in zip(prov["bindings"], self.refs):
@@ -336,6 +389,8 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(b["calibration_json_sha256"], cal_sha)
             rec = next(r for r in prov["refs"] if r["label"] == label)
             self.assertEqual(b["binary_sha256"], rec["binary_sha256"])
+            self.assertEqual(b["tracked_source_sha256"], rec["tracked_source_sha256"])
+            self.assertEqual(b["generated_lockfile_sha256"], rec["generated_lockfile_sha256"])
 
         # core tool record: defaults only, hashed, exit 0.
         ct = prov["core_tool"]
@@ -484,6 +539,42 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(self.out_cal.read_bytes(), b"old-content")  # untouched
         self.assertFalse(self.out_prov.exists())
         self.assertFalse(self.work_root.exists(), "refusal must happen before any build")
+
+    def test_absent_tracked_lockfile_success(self):
+        # The pinned refs carry NO tracked Cargo.lock (repo .gitignore); the
+        # wrapper must generate one per disposable worktree and still succeed.
+        # The fake cargo emulates `cargo build --locked` by refusing to build
+        # without a Cargo.lock, so success proves generation happened first.
+        proc = self.run_wrapper()
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        prov = json.loads(self.out_prov.read_text())
+        self.assertTrue(prov["lockfile_preflight"]["all_byte_identical"])
+        for rec in prov["refs"]:
+            wt = Path(rec["worktree"])
+            self.assertTrue((wt / "Cargo.lock").is_file(), msg=rec["label"])  # generated
+            self.assertEqual(rec["generated_lockfile_sha256"], sha256_of(wt / "Cargo.lock"))
+            self.assertEqual(rec["build_returncode"], 0)
+            self.assertTrue(rec["post_generation_status_verified"])
+
+    def test_generation_failure(self):
+        proc = self.run_wrapper(env={"FAKE_CARGO_GENLOCK_FAIL": "1"})
+        self.assert_abort(proc, "generate-lockfile failed")
+        # preflight abort: no build logs and no target dirs may exist
+        self.assertEqual(list(self.work_root.glob("build-*.log")), [])
+        self.assertEqual(list(self.work_root.glob("target-*")), [])
+
+    def test_nonidentical_lockfiles_abort_before_build(self):
+        proc = self.run_wrapper(env={"FAKE_CARGO_LOCK_VARIANT": "1"})
+        self.assert_abort(proc, "not byte-identical")
+        # all lockfiles were generated (preflight) but NO build may have started
+        self.assertEqual(len(list(self.work_root.glob("genlock-*.log"))), 3)
+        self.assertEqual(list(self.work_root.glob("build-*.log")), [])
+        self.assertEqual(list(self.work_root.glob("target-*")), [])
+
+    def test_tracked_source_modified_during_generation(self):
+        proc = self.run_wrapper(env={"FAKE_GIT_POSTGEN_EDIT": "1"})
+        self.assert_abort(proc, "tracked source modified")
+        self.assertEqual(list(self.work_root.glob("build-*.log")), [])
 
     def test_work_root_not_fresh(self):
         self.work_root.mkdir()

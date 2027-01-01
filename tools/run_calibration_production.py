@@ -13,11 +13,16 @@ Pipeline (sequential, fail-closed at every step):
      refused in every mode.  Synthetic mode must be requested explicitly
      (--synthetic) and only accepts temp-directory fixtures.
   2. For each exact ref (label -> commit): verify the commit, create a FRESH
-     detached worktree, verify HEAD and a clean source tree, then build
-     sequentially with `cargo build --release --locked -j1` into a fresh
-     target dir.  rustc/cargo versions, Cargo.lock SHA, source-tree SHA,
-     build-command SHA, build-log SHA and the resulting binary SHA-256 are
-     recorded.
+     disposable detached worktree, verify HEAD and a clean source tree, record
+     the tracked-source SHA, then run `cargo generate-lockfile --offline`
+     (the pinned refs carry no tracked Cargo.lock; tracked source is never
+     edited — post-generation status must show only the untracked Cargo.lock).
+     ALL generated lockfiles are preflighted byte-identical BEFORE any build;
+     on mismatch the run aborts before building.  Then build sequentially
+     with `cargo build --release --locked -j1` into fresh clean target dirs.
+     rustc/cargo versions, tracked-source SHA, generated-lockfile SHA
+     (recorded separately), build-command SHA, build-log SHA and the
+     resulting binary SHA-256 are recorded.
   3. Invoke tools/paired_se_calibrate.py with DEFAULTS ONLY (no margin/SD0/
      legacy/target overrides), --jobs 1 or 2, require exit 0, hash the output
      JSON, and cross-check the output bindings (dev SHA/count, commits,
@@ -90,10 +95,13 @@ REFERENCE_LABEL = "main"
 COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 BUILD_ARGS = ["build", "--release", "--locked", "-j1"]  # + --target-dir <fresh dir>
+GENLOCK_ARGS = ["generate-lockfile", "--offline"]
 SOURCE_SHA_DEFINITION = (
-    "sha256 over the concatenation, sorted by relative path, of lines "
-    "'<relpath> <file-sha256>\\n' for every file under the worktree, excluding "
-    "'.git' and any directory whose name starts with 'target'"
+    "tracked-source sha256 over the concatenation, sorted by relative path, of "
+    "lines '<relpath> <file-sha256>\\n' for every file under the CLEAN worktree "
+    "BEFORE lockfile generation, excluding '.git' and any directory whose name "
+    "starts with 'target' (the generated Cargo.lock is hashed separately as "
+    "generated_lockfile_sha256)"
 )
 BUILD_COMMAND_SHA_DEFINITION = "sha256 of json.dumps(argv) with default separators"
 
@@ -322,6 +330,45 @@ def build_ref(worktree: Path, target_dir: Path, cargo_bin, label, log_path: Path
     return argv
 
 
+def generate_lockfile(worktree: Path, cargo_bin, label, log_path: Path):
+    """Run `cargo generate-lockfile --offline` in the disposable worktree.
+
+    The pinned refs carry no tracked Cargo.lock; generation adds an UNTRACKED
+    lockfile only.  Tracked source is never edited (verified separately).
+    """
+    argv = [cargo_bin, *GENLOCK_ARGS]
+    proc = run_argv(argv, cwd=worktree)
+    log_text = (
+        f"$ {' '.join(str(a) for a in argv)}\n"
+        f"[cwd] {worktree}\n"
+        f"[returncode] {proc.returncode}\n"
+        f"[stdout]\n{proc.stdout}\n"
+        f"[stderr]\n{proc.stderr}\n"
+    )
+    log_path.write_text(log_text, encoding="utf-8")
+    if proc.returncode != 0:
+        raise WrapperError(
+            f"cargo generate-lockfile failed for {label!r} (rc={proc.returncode}); see {log_path}"
+        )
+    lock = worktree / "Cargo.lock"
+    if not lock.is_file():
+        raise WrapperError(f"generated lockfile missing for {label!r}: {lock}")
+    return argv, lock
+
+
+def verify_post_generation_status(git_bin, worktree: Path, label) -> None:
+    """After generation, status may show ONLY the untracked Cargo.lock."""
+    proc = run_argv(git_argv(git_bin, worktree, "status", "--porcelain"))
+    if proc.returncode != 0:
+        raise WrapperError(f"git status failed for {label!r} (rc={proc.returncode})")
+    bad = [l for l in proc.stdout.splitlines() if l.strip() and l.strip() != "?? Cargo.lock"]
+    if bad:
+        raise WrapperError(
+            f"tracked source modified during lockfile generation for {label!r} "
+            f"({len(bad)} unexpected status lines)"
+        )
+
+
 def find_binary(target_dir: Path, bin_name: str, label) -> Path:
     cand = target_dir / "release" / bin_name
     if not cand.is_file():
@@ -476,13 +523,16 @@ def parse_args(argv=None):
 
 
 def build_provenance(args, gate, refs_records, ref_bins, toolchain, repo, work_root,
-                     core_tool, core_argv, cal_sha, out_cal, out_prov) -> dict:
+                     core_tool, core_argv, cal_sha, out_cal, out_prov, lock_preflight) -> dict:
+    by_label = {rec["label"]: rec for rec in refs_records}
     bindings = [
         {
             "label": label,
             "commit": commit,
             "binary_sha256": sha256_file(binpath),
             "calibration_json_sha256": cal_sha,
+            "tracked_source_sha256": by_label[label]["tracked_source_sha256"],
+            "generated_lockfile_sha256": by_label[label]["generated_lockfile_sha256"],
         }
         for label, commit, binpath in ref_bins
     ]
@@ -503,6 +553,7 @@ def build_provenance(args, gate, refs_records, ref_bins, toolchain, repo, work_r
         "jobs": args.jobs,
         "toolchain": toolchain,
         "refs": refs_records,
+        "lockfile_preflight": lock_preflight,
         "source_sha256_definition": SOURCE_SHA_DEFINITION,
         "build_command_sha256_definition": BUILD_COMMAND_SHA_DEFINITION,
         "core_tool": {
@@ -564,31 +615,62 @@ def main(argv=None) -> int:
         toolchain["cargo_version_sha256"] = sha256_text(toolchain["cargo_version"])
         toolchain["rustc_version_sha256"] = sha256_text(toolchain["rustc_version"])
 
-        refs_records = []
-        ref_bins = []
-        for label, commit in refs:  # sequential builds, fixed order
+        # Phase A: preflight EVERY ref — fresh disposable worktree, HEAD/clean
+        # verification, tracked-source SHA, then `cargo generate-lockfile
+        # --offline`.  No builds happen in this phase.
+        preflight = []
+        for label, commit in refs:
             wt = work_root / f"wt-{label}"
             add_worktree(git_bin, repo, wt, label, commit)
             verify_worktree(git_bin, wt, label, commit)
-            lock_path = wt / "Cargo.lock"
-            if not lock_path.is_file():
-                raise WrapperError(f"Cargo.lock missing for {label!r}: {lock_path}")
-            src_sha = source_tree_sha(wt)
-            lock_sha = sha256_file(lock_path)
+            tracked_src_sha = source_tree_sha(wt)  # BEFORE generation: tracked source only
+            gen_log = work_root / f"genlock-{label}.log"
+            gen_argv, lock_path = generate_lockfile(wt, cargo_bin, label, gen_log)
+            verify_post_generation_status(git_bin, wt, label)
+            preflight.append({
+                "label": label,
+                "commit": commit,
+                "worktree": wt,
+                "tracked_source_sha256": tracked_src_sha,
+                "generate_lockfile_command": [str(a) for a in gen_argv],
+                "generate_lockfile_command_sha256": sha256_text(
+                    json.dumps([str(a) for a in gen_argv])
+                ),
+                "generate_lockfile_log_path": str(gen_log),
+                "generate_lockfile_log_sha256": sha256_file(gen_log),
+                "generated_lockfile_path": str(lock_path),
+                "generated_lockfile_sha256": sha256_file(lock_path),
+                "_lock_bytes": lock_path.read_bytes(),
+            })
+
+        # Phase B: all generated lockfiles must be byte-identical — abort BEFORE
+        # any build on mismatch (preflight policy).
+        first_bytes = preflight[0]["_lock_bytes"]
+        for rec in preflight[1:]:
+            if rec["_lock_bytes"] != first_bytes:
+                raise WrapperError(
+                    "generated lockfiles are not byte-identical across refs; "
+                    "aborting before any build"
+                )
+        shared_lock_sha = sha256_bytes(first_bytes)
+
+        # Phase C: sequential builds into fresh clean target dirs, fixed order.
+        refs_records = []
+        ref_bins = []
+        for rec in preflight:
+            label, commit, wt = rec["label"], rec["commit"], rec["worktree"]
             bin_name = read_bin_name(wt)
             target = work_root / f"target-{label}"
             log_path = work_root / f"build-{label}.log"
             build_argv = build_ref(wt, target, cargo_bin, label, log_path)
             binary = find_binary(target, bin_name, label)
             bin_sha = sha256_file(binary)
-            refs_records.append({
-                "label": label,
-                "commit": commit,
-                "worktree": str(wt),
+            rec.pop("_lock_bytes")
+            rec["worktree"] = str(wt)
+            rec.update({
                 "head_verified": True,
                 "clean_source_verified": True,
-                "source_sha256": src_sha,
-                "cargo_lock_sha256": lock_sha,
+                "post_generation_status_verified": True,
                 "bin_name": bin_name,
                 "build_command": [str(a) for a in build_argv],
                 "build_command_sha256": sha256_text(json.dumps([str(a) for a in build_argv])),
@@ -599,6 +681,7 @@ def main(argv=None) -> int:
                 "binary_path": str(binary),
                 "binary_sha256": bin_sha,
             })
+            refs_records.append(rec)
             ref_bins.append((label, commit, binary))
 
         core_argv, core_stdout = invoke_core_tool(core_tool, gate["dev_path"], args.jobs, ref_bins)
@@ -610,8 +693,16 @@ def main(argv=None) -> int:
             raise WrapperError("core tool output is not valid JSON")
         verify_calibration_output(doc, gate, ref_bins, core_tool, args.jobs)
 
+        lock_preflight = {
+            "policy": "cargo generate-lockfile --offline in each fresh disposable worktree after HEAD/clean-source verification; tracked source is never edited (post-generation status must show only the untracked Cargo.lock); all generated lockfiles are preflighted byte-identical BEFORE any build",
+            "required_byte_identical": True,
+            "all_byte_identical": True,
+            "abort_before_build_on_mismatch": True,
+            "ref_count": len(refs),
+            "shared_generated_lockfile_sha256": shared_lock_sha,
+        }
         prov = build_provenance(args, gate, refs_records, ref_bins, toolchain, repo, work_root,
-                                core_tool, core_argv, cal_sha, out_cal, out_prov)
+                                core_tool, core_argv, cal_sha, out_cal, out_prov, lock_preflight)
         prov_bytes = (json.dumps(prov, indent=2) + "\n").encode("utf-8")
         atomic_write_bytes(out_cal, cal_bytes)
         atomic_write_bytes(out_prov, prov_bytes)
