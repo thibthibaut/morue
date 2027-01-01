@@ -63,3 +63,17 @@ conditions in experiments/icca-scout.md):
   an explicit win-area condition and tests proving genuine wins are
   not zeroed (the E5-b OCB lesson); mirror symmetry; pinned tests
   against the published tables; no bucket regresses >+2%.
+
+## Amendment A6 (2027-01-01, from e6b-review — protocol change, logged)
+
+- **Sealed heldout is now the PRIMARY accept/reject signal for tuned
+  weights**; full dev is confirmation only. Reason: E6-b variant
+  selection used local full-dev metrics (disclosed by the implementer),
+  which burns full dev for selection purposes. Sealed heldout was
+  never touched by tuning.
+- **PST_SCALE carries a shrink-toward-zero risk** (reviewer measured:
+  MAE -2.58% but Spearman 0.2995->0.2929, decisive bucket up on all
+  slices, predict-0 floor beats the engine on these labels). Therefore
+  E6-b requires a winrate gate + fixed-depth A/B before any merge;
+  PAIR=29 without PST_SCALE (branch e6-b2) is the fallback that stands
+  alone.
