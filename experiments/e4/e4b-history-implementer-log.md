@@ -257,3 +257,89 @@ node-interval aging off):
 Raw outputs: `e4b-raw/` (uncommitted): `ref-bench-d678.txt`, `base-bench-d678.txt`,
 `v1-bench-d678.txt`, `v2-bench-d678.txt`, `v3-bench-d678.txt`, `final-verify.txt`,
 `selfplay-v1.txt`, `test-clippy-v1*.txt`, `compare.py` (table generator).
+
+---
+
+## Addendum (2026-12-31, post-gate read-only phase) — gate statistics, diff re-review, recommendation
+
+Context: the pookie @200ms movetime gate completed (main vs E4-b: SF1800
+21.5/40 vs 21.5/40; SF2500 5.5/40 vs 6.0/40; pooled 27.0/80 vs 27.5/80).
+A CPU throttle then halted all local engine work; this addendum is
+read-only analysis (no engine execution, no commits/pushes). Full
+deliverable: `VERDICT.md`; raw stats: `e4b-raw/gate-stats.txt` +
+`e4b-raw/gate_stats.py`.
+
+**Exact gate statistics** (two-proportion z on score rates, pre-registered
+tool; cross-checked with chi2, Fisher exact and exact binomial on the
+doubled half-point scale, and a Mantel-Haenszel stratified combination):
+
+| comparison | main | E4-b | diff | z | two-sided p | p(regression) | p(improvement) |
+|---|---|---|---|---|---|---|---|
+| SF1800 | 21.5/40 (53.75%) | 21.5/40 (53.75%) | +0.000 pp | 0.000 | 1.0000 | 0.5000 | 0.5000 |
+| SF2500 | 5.5/40 (13.75%) | 6.0/40 (15.00%) | +1.250 pp | +0.159 | 0.8734 | 0.5633 | 0.4367 |
+| pooled | 27.0/80 (33.75%) | 27.5/80 (34.375%) | +0.625 pp | +0.083 | 0.9335 | 0.5332 | 0.4668 |
+| MH combined (both levels) | — | — | — | +0.129 | 0.8971 | — | — |
+
+- Pre-registered criterion (e) ("no significant regression, p>0.05 at both
+  levels and pooled"): **PASS as written** (regression p = 0.500/0.563/
+  0.533). No significant improvement in either direction either — the gate
+  is **inconclusive, not negative**.
+- Power: MDE at this design is ~15 pp (significance) to ~21–31 pp (80%
+  power) at n=40–80/arm; the observed +0.625 pp is 0.08 SE and would need
+  ~90,000 games/arm to resolve at 80% power. The gate only rules out
+  large (≳15 pp) effects.
+- A4 note: the search-MAE@200ms screen (A4 band: MAE ≤ +2%, Spearman
+  ≥ −0.01) is a guard whose result was **not reported** with the gate
+  numbers; its status is unknown to the implementer (commit b7cbec9 lists
+  it as PENDING). BASELINE_E4 A4 states the decisive strength criterion
+  remains the @200ms slow-loop gate (rule e), which has now run.
+
+**Diff re-review (commit b7cbec9, read-only; diff stat verified identical
+to the measured worktree diff, 319+/21−):** no correctness defects found.
+Update gating, band invariants (captures ≥1004 > killer+history ≤999 >
+history quiets ≤499), state lifecycle (fresh per `search()`; caller-owned +
+aged once per `go`; `Arc<Mutex<History>>` cleared on `ucinewgame`, lock
+order tt→history, worker stopped first), determinism (no clock/random;
+byte-identical repro), and the 5 appended unit tests all verified.
+Minor accepted observations: history quiets can outrank quiet promotions;
+quiescence orders but never updates history (consistent with killers);
+`piece_index` couples to enum declaration order (no persisted state);
+M1 band overlap with E4-c SEE (999 vs 956) is a combination-time condition,
+as the independent review scoped.
+
+**Recommendation (full text in `VERDICT.md`): KEEP** — every pre-registered
+acceptance clause (a)–(f) is satisfied, including rule (e) as written; the
+gate null is underpowered (MDE ~15 pp vs observed 0.625 pp), so parking on
+it would be noise-driven. Conditions: apply M1/M2 at combination time; run
+the A4 MAE@200ms screen before merge if unrun; spend no further slow-gate
+time on 40-game match blocks (underpowered by design). If the merge bar is
+demonstrated movetime gain instead, the honest status is "unproven, not
+refuted" → hold pending the MAE screen and/or the prepared local
+fixed-depth A/B, not NO-MERGE.
+
+**Prepared but NOT executed** (awaiting CPU token; jobs ≤ 2 per throttle):
+local deterministic fixed-depth A/B, candidate as engine A, d5 then d7, on
+a documented local book-exit reconstruction (`book_exits20.fen` /
+`sample_dev.tsv` are pookie-only) plus `tools/endgame_suite.fen`; scripts:
+`e4b-raw/run_ab.sh`, `e4b-raw/make_book_exits_local.py`. No Syzygy
+locally, so endgames would play out to mate or the MAX_PLIES cap instead of
+TB adjudication. Log branch/PR with the verdict: content prepared, push
+HELD per the master's read-only instruction.
+
+---
+
+## Master decision (2026-12-31, binding): **PARK** — standalone line retired
+
+The master overrode the implementer's KEEP recommendation (see `VERDICT.md`
+§3, preserved as the record): under the binding eval-first /
+strength-conversion philosophy, an underpowered null gate is not a KEEP.
+There is no positive strength-conversion evidence (SF1800 exactly even,
+SF2500 +1.25 pp, pooled +0.625 pp, p = .9335) and the local fixed-depth
+strength-conversion A/B was stopped incomplete by the CPU throttle before
+any engine execution. **E4-b is recorded PARK, not merge-eligible; the
+standalone line is retired** — no further engine runs, no more n=40 slow
+gates. Any future retry requires a new pre-registered powered/paired
+design (master requirement; see `VERDICT.md` §4). The parked code remains
+on `origin/e4-b` (`b7cbec9`), unmerged. Docs PR published from branch
+`e4-b-park-docs` carrying `VERDICT.md` (as `experiments/e4/e4b-verdict.md`),
+this log, and the exact gate statistics (`experiments/e4/e4b-gate-stats.*`).
