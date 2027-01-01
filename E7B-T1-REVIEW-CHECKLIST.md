@@ -208,9 +208,13 @@ branch `e7b-t1-occupied`; binary probed to confirm T1-retry2):
 Naming unified in this revision: T1-start / T1-retry1 / T1-retry2
 (definition in `E7b-LOG.md` candidate addendum).
 
-Branch `e7b-t1-occupied` rebased onto `origin/main` @ `e50bf80`
-(second rebase; first was @ `fdde0c3`); code head `86dddd8`
-(pre-rebase `fa52243`; src blobs unchanged, diff byte-identical). Published as a **CANDIDATE — NOT MERGE APPROVED** PR.
+Branch `e7b-t1-occupied` has actual base/merge-base
+`17665d23e37aca8b97d7fb41393835ddd6ad5685` (second rebase target; first
+was `fdde0c3`; current `origin/main` is `233dff9c12b31237b0028033fb9939671f1f7973`).
+The earlier `e50bf80` base wording was incorrect; that full commit is
+pinned only as the G1 suite source archive. Code head `86dddd8`
+(pre-rebase `fa52243`; src blobs unchanged, diff byte-identical).
+Published as a **CANDIDATE — NOT MERGE APPROVED** PR.
 Full results, the recovered 10–19pc bucket (139.9362 cp, n=18,595,
 −0.31% vs the canonically recovered 140.3715 at matched precision;
 see the corrected R2 in `E7b-LOG.md`), all required disclosures, and

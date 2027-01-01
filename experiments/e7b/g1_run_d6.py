@@ -5,13 +5,23 @@ Runs one fixed-depth search per suite line against one engine binary over
 UCI and writes a RAW per-position log. Requires a new master CPU token
 before any execution; this file is committed as suite tooling only.
 
-Review fixes (PR #24 review round 2):
-- Startup handshake now always passes an explicit timeout (previous
-  revision called _read_until without the required timeout_s and crashed
-  at startup).
+Review fixes (PR #24 review rounds 2-3):
+- Startup handshake now always passes an explicit timeout (round 2 found
+  _read_until called without the required timeout_s -> startup crash).
 - info/bestmove parsing is token-based, not positional; any missing or
   malformed depth/score/nodes/bestmove, any engine process error, EOF, or
   timeout exits NONZERO immediately instead of writing a silent row.
+- STALE-BOARD FAIL-OPEN GUARD (round 3, master ruling): any `info string`
+  line is FATAL — morue prints it when rejecting a command (e.g. an invalid
+  FEN) and leaves the old board in place, so a later `go` would search the
+  wrong position. `bestmove 0000` (terminal/no-legal-move) is also fatal:
+  the d6 cp/nps gate is undefined on terminal depth-0 nodes, and terminal
+  pairs are excluded from the suite by the generator.
+- SUCCESS-ONLY COMPLETION SENTINEL (round 3, master ruling): only after
+  every row succeeds does the driver append
+  `# G1-D6-COMPLETE rows=N suite_sha256=… engine_sha256=… depth=D` as the
+  final TSV line, so a partial TSV can never be compared as complete.
+  Any failure exits nonzero and leaves NO sentinel.
 - Suite lines are validated (6-field FEN shape) before the engine starts.
 
 Why a dedicated driver: morue's UCI loop is asynchronous (src/uci.rs) — a
@@ -38,6 +48,7 @@ successful searches; any failure exits nonzero immediately. Stdlib only;
 deterministic given the engine binary.
 """
 import argparse
+import hashlib
 import os
 import re
 import select
@@ -94,6 +105,16 @@ class UciEngine:
                 raw, self._buf = self._buf.split(b"\n", 1)
                 line = raw.decode(errors="replace").strip()
                 lines.append(line)
+                # STALE-BOARD FAIL-OPEN GUARD (master ruling): morue prints
+                # `info string ...` when it rejects a command (e.g. an
+                # invalid FEN) and LEAVES THE OLD BOARD in place — a
+                # subsequent `go` would search the wrong position and the
+                # row would silently compare the wrong board. Any
+                # `info string` line is therefore fatal.
+                if line.startswith("info string"):
+                    raise EngineError(
+                        f"engine printed {line!r} — rejected command / stale "
+                        f"board risk; aborting (fail-closed)")
                 if line.startswith(prefix):
                     return line, lines
             ready, _, _ = select.select([self.proc.stdout], [], [],
@@ -124,6 +145,13 @@ class UciEngine:
             raise EngineError(f"no info line before bestmove for {fen!r}")
         depth_v, kind, score, nodes = parse_info(info_lines[-1])
         bestmove = parse_bestmove(bestmove_line)
+        if bestmove == "0000":
+            # Terminal position (no legal move): the d6 cp/nps gate is
+            # undefined here (master ruling) — terminal pairs must be
+            # excluded from the suite; if one slips through, fail closed.
+            raise EngineError(
+                f"terminal position (bestmove 0000) is undefined for the d6 "
+                f"gate: {fen!r} — suite must exclude no-legal-move pairs")
         return {"depth": depth_v, "kind": kind, "score": score,
                 "nodes": nodes, "bestmove": bestmove}
 
@@ -202,13 +230,22 @@ def main():
         print("error: --depth must be >= 1 and --timeout > 0", file=sys.stderr)
         sys.exit(2)
 
-    with open(args.suite) as fh:
-        fens = [l.strip() for l in fh if l.strip()]
+    with open(args.suite, 'rb') as fh:
+        suite_bytes = fh.read()
+    suite_sha = hashlib.sha256(suite_bytes).hexdigest()
+    fens = [l.strip() for l in suite_bytes.decode().splitlines() if l.strip()]
     for i, fen in enumerate(fens):
         if not FEN6_RE.match(fen):
             print(f"error: suite line {i + 1} is not a 6-field FEN: {fen!r}",
                   file=sys.stderr)
             sys.exit(2)
+    try:
+        with open(args.engine, 'rb') as fh:
+            engine_sha = hashlib.sha256(fh.read()).hexdigest()
+    except OSError as e:
+        print(f"error: cannot hash engine binary {args.engine!r}: {e}",
+              file=sys.stderr)
+        sys.exit(2)
 
     eng = None
     try:
@@ -225,13 +262,24 @@ def main():
                 out.flush()
                 if (i + 1) % 50 == 0:
                     print(f"  ... {i + 1}/{len(fens)}", file=sys.stderr, flush=True)
+            # SUCCESS-ONLY completion sentinel (master ruling): written only
+            # after every row succeeded, so a partial TSV can never be
+            # compared as complete. Consumers must require this line and
+            # match rows + suite_sha256 before comparing two logs.
+            sentinel = (f"# G1-D6-COMPLETE rows={len(fens)} "
+                        f"suite_sha256={suite_sha} engine_sha256={engine_sha} "
+                        f"depth={args.depth}")
+            out.write(sentinel + "\n")
+            out.flush()
+            print(sentinel, file=sys.stderr)
     except (EngineError, OSError) as e:
         print(f"FATAL: {e}", file=sys.stderr)
         sys.exit(3)
     finally:
         if eng is not None:
             eng.close()
-    print(f"OK: wrote {len(fens)} rows to {args.out}", file=sys.stderr)
+    print(f"OK: wrote {len(fens)} rows + completion sentinel to {args.out}",
+          file=sys.stderr)
 
 
 if __name__ == '__main__':

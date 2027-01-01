@@ -29,15 +29,26 @@ lines whose key was already emitted are skipped (final dedup).
 Strict variants for provenance (recorded in E7b-LOG.md):
   --exclude-src       drop src/ test/gate positions
   --collections-only  only the established collection files
-Validation (PR #24 review round 2):
+Validation (PR #24 review rounds 2-3):
   --validate-pairs   pair-wise legality filter with python-chess: keep an
                      adjacent color-reversed pair only if BOTH lines pass
                      chess.Board(fen).is_valid(); rejected rows are written
-                     to --rejected-out. python-chess is a SUITE-TOOLING
-                     dependency only (run via `uv run --with python-chess`);
-                     the engine itself remains zero-dependency.
+                     to --rejected-out.
+  --exclude-terminal pair-wise terminal filter (master ruling): drop a pair
+                     if EITHER form has NO legal moves
+                     (`not any(board.legal_moves)` — i.e. checkmate or
+                     stalemate). DEFINITION TRAP: do NOT use
+                     board.is_game_over(), which would also drop
+                     insufficient-material positions (KBvK/KNvK/... have
+                     legal moves and must be PRESERVED). Terminal rows are
+                     written to --terminal-out. The d6 cp/nps gate is
+                     undefined on terminal depth-0 nodes, hence the ruling.
+  python-chess is a SUITE-TOOLING dependency only (run via
+  `uv run --with python-chess==1.999` — distribution 1.999, module
+  chess.__version__ 1.11.2); the engine itself remains zero-dependency.
 A JSON report (per-source path/category/sha256/unique keys, totals, output
-sha256, validation stats incl. the python-chess version) is printed to stdout.
+sha256, validation/terminal stats incl. the python-chess versions) is
+printed to stdout.
 """
 import argparse
 import hashlib
@@ -130,6 +141,12 @@ def main():
                          '(suite-tooling dependency only)')
     ap.add_argument('--rejected-out', default=None,
                     help='where to write rejected rows (default: <out>.rejected)')
+    ap.add_argument('--exclude-terminal', action='store_true',
+                    help='pair-wise filter dropping pairs where either form has '
+                         'NO legal moves (not any(board.legal_moves); NOT '
+                         'is_game_over — insufficient material is preserved)')
+    ap.add_argument('--terminal-out', default=None,
+                    help='where to write terminal rows (default: <out>.terminal)')
     args = ap.parse_args()
 
     sources = {}
@@ -215,6 +232,60 @@ def main():
         validation['rejected_sha256'] = hashlib.sha256(
             ('\n'.join(rejected) + ('\n' if rejected else '')).encode()).hexdigest()
 
+    terminal = None
+    terminal_rows = []
+    if args.exclude_terminal:
+        try:
+            import chess
+        except ImportError:
+            sys.exit('error: --exclude-terminal needs python-chess; run via '
+                     '`uv run --with python-chess==1.999 python3 ...` '
+                     '(suite-tooling dependency only, not an engine dependency)')
+        if len(lines) % 2:
+            sys.exit('error: odd line count; cannot pair-filter terminals')
+        kept = []
+        pairs_total = len(lines) // 2
+        pairs_dropped = 0
+        malformed = 0
+        for i in range(0, len(lines), 2):
+            pair = lines[i:i + 2]
+            drop = False
+            for fen in pair:
+                try:
+                    board = chess.Board(fen)
+                except ValueError:
+                    malformed += 1
+                    drop = True
+                    break
+                # MASTER RULING definition: no legal moves (checkmate or
+                # stalemate). NOT is_game_over(): insufficient-material
+                # positions (KBvK/KNvK/...) have legal moves and are kept.
+                if not any(board.legal_moves):
+                    drop = True
+                    break
+            if drop:
+                pairs_dropped += 1
+                terminal_rows.extend(pair)
+            else:
+                kept.extend(pair)
+        terminal = {
+            'python_chess_version': chess.__version__,
+            'definition': 'not any(board.legal_moves) (checkmate/stalemate); '
+                          'NOT is_game_over() — insufficient material preserved',
+            'pairs_total': pairs_total,
+            'pairs_kept': pairs_total - pairs_dropped,
+            'pairs_dropped_terminal': pairs_dropped,
+            'rows_dropped_terminal': len(terminal_rows),
+            'malformed_rows_in_terminal_filter': malformed,
+        }
+        lines = kept
+        terminal_out = args.terminal_out or (args.out + '.terminal')
+        with open(terminal_out, 'w') as fh:
+            fh.write('\n'.join(terminal_rows) + ('\n' if terminal_rows else ''))
+        terminal['terminal_out'] = terminal_out
+        terminal['terminal_sha256'] = hashlib.sha256(
+            ('\n'.join(terminal_rows) + ('\n' if terminal_rows else '')).encode()).hexdigest()
+
     out_bytes = ('\n'.join(lines) + '\n').encode()
     with open(args.out, 'wb') as fh:
         fh.write(out_bytes)
@@ -233,6 +304,7 @@ def main():
         'output': args.out,
         'output_sha256': hashlib.sha256(out_bytes).hexdigest(),
         'validation': validation,
+        'terminal': terminal,
     }
     print(json.dumps(report, indent=1))
 
