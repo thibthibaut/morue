@@ -3,6 +3,25 @@
 Run metadata: see `loss_bench.json` → `metadata` (2027-01-01, depths 4/6/8,
 cap 300s, load 82→32 on 8 cores, all rows deterministic, 0 capped).
 
+## Status & owners (rev 2, 2027-01-01)
+
+- **Elevated to P0 correctness blocker** in `BASELINE_E8.md`: no E8
+  strength screen until this is reproduced with stderr captured,
+  diagnosed, and fixed — or explicitly waived in writing by the master
+  agent.
+- **Reproduction owner:** master agent (CPU-token holder) or a delegated
+  correctness implementer on its own branch (suggested:
+  `fix-search-thread-stack`). Recipe below.
+- **Verification owner:** analysis agent (this worktree) — after the
+  fix, re-run `tools/loss_bench.py --fens analysis/critical_fens.txt
+  --depths 4,6,8` under a CPU token; success = the d8 row on the anomaly
+  FEN completes with a bestmove, `morue_deterministic: true`,
+  `capped: false`, `morue_error: null` (driver now captures stderr via
+  `morue_stderr_tail`).
+- No engine execution performed for this revision (CPU throttle in
+  effect); all findings below are from the completed pre-throttle run
+  plus read-only source inspection.
+
 ## Row: FEN `3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1`, depth 8 (game 6 critical position)
 
 - morue produced **no info line and no bestmove**; the process **exited
