@@ -1498,6 +1498,38 @@ mod tests {
     // ---- Search ----
 
     #[test]
+    fn test_search_path_capacity_boundary() {
+        let mut path = SearchPath::new(0);
+        // The clamped maximum depth pushes MAX_PLY + 1 keys after the root,
+        // exactly filling keys[0..=MAX_PLY + 1] without a spare slot.
+        for key in 1..=MAX_PLY + 1 {
+            path.push(key as u64);
+        }
+        assert_eq!(path.len(), (MAX_PLY + 2) as usize);
+        assert_eq!(path[0], 0);
+        assert_eq!(path[(MAX_PLY + 1) as usize], (MAX_PLY + 1) as u64);
+    }
+
+    #[test]
+    fn test_search_absurd_depth_returns_legal_bestmove() {
+        let board = Board::from_fen(STARTPOS_FEN).unwrap();
+        let started = Instant::now();
+        let result = search(
+            &board,
+            &BasicEval,
+            u32::MAX,
+            Some(Duration::from_millis(30)),
+            None,
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "absurd depth must clamp and return promptly"
+        );
+        let best = result.best_move.expect("a legal bestmove");
+        assert!(board.generate_legal_moves().contains(&best));
+    }
+
+    #[test]
     fn test_search_mate_in_one() {
         // Back-rank mate: Ra8 is the only mate in one (verified with
         // python-chess), and the search must find it at depth 1

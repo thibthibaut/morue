@@ -8,6 +8,14 @@
   dependencies, minimum dynamic allocation in hot paths, honest negative
   results, and simplicity as a merge criterion.
 
+> **Review addendum (2027-01-01):** the revised `MAX_PLY + 1` search-entry
+> clamp and regression tests are documented in §11. Sections 1–10 and binary
+> hash `4235392c…90ec2` describe the pre-fix PR binary. The earlier
+> depth-64/bounded-push draft was discarded; its targeted results do not
+> apply to this revision. The revised diff passed the single-worktree token
+> tests recorded below. Publication is for review only, not merge approval;
+> clean timing and canonical gates remain pending.
+
 ## 1. Baseline identity and an important E4-e distinction
 
 A fresh release build of the requested `main` worktree and the supplied
@@ -357,3 +365,93 @@ binary-layout/noise evidence only.
   adversarial review remain **PENDING** in an exclusive window/PR review.
   Fixed-depth identity implies unchanged strength at equal depth; any
   movetime strength conversion still needs measurement.
+
+## 11. Review addendum — revised SearchPath fix and independent diff plan
+
+**Status: revised local, uncommitted edits; not pushed and not verified.**
+This section supersedes the discarded depth-64/bounded-push draft.
+
+### Exact boundary and smallest fix
+
+The reviewer proved that path length is `ply + 1` and the deepest negamax
+push at iterative-deepening depth `D` writes `keys[D]`. Therefore the panic
+threshold is **D >= MAX_PLY + 2 = 102**, and **D = MAX_PLY + 1 = 101** is
+the tight safe bound: it writes `keys[101]`, the last valid slot in the
+102-element array.
+
+The revised diff places exactly one clamp at the top of `search_with_tt`:
+
+```rust
+let max_depth = max_depth.min(MAX_PLY + 1);
+```
+
+This single choke point covers UCI and direct library callers. An invariant
+comment on `SearchPath` records both that bound and the independent
+quiescence rule that returns before expanding at `ply >= MAX_PLY`.
+
+The draft approach is removed: `parse_go` is restored to its original
+unclamped form, and `SearchPath::push` again appends every key directly.
+There is no bounded rejection, silent key drop, or `push_path` stop helper.
+Dropping keys could corrupt repetition detection and silently change scores.
+No parser-boundary test is added because the parser is not mirrored.
+
+### Regression coverage prepared
+
+- `test_search_path_capacity_boundary` pushes `MAX_PLY + 1` keys after the
+  root and asserts `len == MAX_PLY + 2 == 102`, with the last key at index
+  `MAX_PLY + 1`. This pins the exact-fit arithmetic; it does not push past
+  the invariant.
+- `test_search_absurd_depth_returns_legal_bestmove` calls public `search`
+  with `u32::MAX` and a 30 ms limit, then requires prompt return and a legal
+  bestmove. As the reviewer notes, this smoke test cannot itself reach depth
+  102; the capacity-arithmetic test is the discriminating regression.
+
+Earlier targeted test/clippy runs applied only to the discarded draft and
+are **not evidence for this revised diff**. Under the master's single-
+worktree CPU token, the revised diff then passed:
+
+```text
+CARGO_BUILD_JOBS=1 cargo test --release -- --test-threads=1
+# exit 0: 141 passed, 0 failed, 6 ignored (0.69s)
+#         4 UCI integration passed, 0 failed (1.16s)
+# test_search_path_capacity_boundary ... ok
+# test_search_absurd_depth_returns_legal_bestmove ... ok
+
+CARGO_BUILD_JOBS=1 cargo clippy --release --all-targets -- -D warnings
+# exit 0, no warnings (0.66s)
+```
+
+Read-only inspection also confirmed an empty `src/uci.rs` diff, the
+`max_depth.min(MAX_PLY + 1)` clamp, non-dropping push, and a clean
+`git diff --check`. No matches, benches, static screens, other worktrees,
+or pookie commands ran under the token. The six ignored deep perfts,
+revised-binary identity, and clean timing remain pending; this is not
+merge approval or evidence of strength conversion.
+
+### Independent hunks / branch plan
+
+1. **Attack scan — independent merge candidate after clean timing.**
+   `src/board/mod.rs` plus the related comment in `src/main.rs`, with no
+   `src/search.rs` changes. The reviewer verified boolean semantics and
+   byte-identical `attackers_to` list/order over 202 non-empty rows. Proposed
+   branch: `opt-2-attack`. Clean-load timing is still required; no strength
+   conversion is inferred from allocation or fixed-depth timing gains.
+2. **Sort — separate hold / likely revert.**
+   Only the `order_moves` hunk in `src/search.rs`. The reviewer measured
+   **5.69×** in-situ `move_score` calls, **+33.8%** isolated sort cost, and
+   approximately **+1%** engine-level regression. The allocation win is real,
+   but E4-c/SEE makes repeated key evaluation especially hazardous. Proposed
+   branch: `opt-2-sort`, defaulting to restoration of `sort_by_cached_key`
+   unless the allocation-first benefit is explicitly accepted after clean
+   A/B and an E4-c combination check.
+3. **SearchPath — separate conditional hold / simplicity revert.**
+   Only the stack path, the one-line `MAX_PLY + 1` clamp, invariant comment,
+   and associated tests. Proposed branch: `opt-2-path`. The reviewer recommends
+   reverting for simplicity unless the clamp lands and the roughly one
+   allocation **per search** (not per node) justifies the type and `Deref`.
+   Previous timing was neutral/mixed, so no speed benefit is claimed.
+
+The earlier local `opt-2-attack-sort` and `opt-2-path` worktrees are
+unpublished drafts and must not be treated as this revised split. No new
+split branches are to be created or pushed until the master reviews the
+updated PR. Publication of this fix is for review only, not merge approval.

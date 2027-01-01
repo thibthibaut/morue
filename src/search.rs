@@ -23,7 +23,7 @@ const INF: i32 = 1_000_000_000;
 // limit of its own: capture sequences and check evasions could
 // otherwise recurse indefinitely in pathological positions. The cap
 // sits below the terminal check, so mates are never mis-scored.
-const MAX_PLY: u32 = 100;
+pub(crate) const MAX_PLY: u32 = 100;
 
 // How often the clock is checked, in nodes. Checking at every node
 // would cost more than it saves; the tradeoff is up to this many
@@ -93,6 +93,9 @@ pub fn search_with_tt(
     stop: Option<&AtomicBool>,
     tt: &mut TranspositionTable,
 ) -> SearchResult {
+    // The deepest negamax push at depth D writes keys[D]. Keep D within
+    // SearchPath's capacity for both UCI and direct callers.
+    let max_depth = max_depth.min(MAX_PLY + 1);
     let mut searcher = Searcher {
         eval,
         deadline: time_limit.map(|limit| Instant::now() + limit),
@@ -168,21 +171,22 @@ struct Searcher<'a> {
     path: SearchPath,
 }
 
-// Root key plus every ply through MAX_PLY fits without heap allocation.
-// The quiescence cap returns before expanding a node at MAX_PLY.
-struct SearchPath {
+// Invariant: len <= MAX_PLY + 2 because search_with_tt clamps max_depth
+// to MAX_PLY + 1 (the deepest negamax push writes keys[MAX_PLY + 1]) and
+// quiescence returns before expanding a node at ply >= MAX_PLY.
+pub(crate) struct SearchPath {
     keys: [u64; MAX_PLY as usize + 2],
     len: usize,
 }
 
 impl SearchPath {
-    fn new(root: u64) -> Self {
+    pub(crate) fn new(root: u64) -> Self {
         let mut keys = [0; MAX_PLY as usize + 2];
         keys[0] = root;
         SearchPath { keys, len: 1 }
     }
 
-    fn push(&mut self, key: u64) {
+    pub(crate) fn push(&mut self, key: u64) {
         self.keys[self.len] = key;
         self.len += 1;
     }
