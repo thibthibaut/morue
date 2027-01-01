@@ -69,3 +69,5 @@ E5-a-passedpawns,e5-a,2026-12-31,static_mae_dev,pending,static-v1,-,review SAFE 
 E5-b-drawish,e5-b,2026-12-31,static_mae_dev,pending,static-v1,-,review SCREEN WITH FIXES (fixes applied: OCB imminent-promotion); pookie screen pending
 E5-c-mopup,e5-c,2026-12-31,static_mae_dev,pending,static-v1,-,review SCREEN WITH FIXES (fixes applied: dead-draw gate); pookie screen pending
 E2-c-revival,e2-c-revival,2026-12-31,static_mae_dev,pending,static-v1,-,re-based clean zero pins changed; pookie screen pending
+E3-a-LMR,e3-a,2027-01-01,gate_combined_200ms,35.6,tc200-bookexit-combined,clean,n=240/arm vs main 36.9; -1.3pp p=0.776; NO MERGE (no consistent improvement)
+E3-b-aspiration,e3-b,2027-01-01,gate_combined_200ms,35.6,tc200-bookexit-combined,clean,n=240/arm vs main 34.4; +1.3pp p=0.774; NO MERGE (no consistent improvement)

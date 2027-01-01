@@ -685,3 +685,27 @@ found and fixed this cycle, all logged with evidence:
   pending implementer.
 - E2-c revival: re-based onto current main (both terms preserved,
   constants untouched), zero pins changed, branch e2-c-revival pushed.
+
+### E3 final gate verdicts: NO MERGE for both (2027-01-01)
+
+Extended 80-game/level gates completed (~/hl-logs/e3_part2.log), combined
+with the first 40-game/level gates (n=240/arm total, self-contained A/B,
+book-exit paired + TB, clean windows):
+
+| candidate | extended pooled | combined (n=240/arm) | verdict |
+|---|---|---|---|
+| E3-a LMR | 31.2% vs main 37.8% (−6.6pp, p=0.217) | 35.6% vs 36.9% (−1.3pp, p=0.776) | **NO MERGE** |
+| E3-b aspiration | 33.1% vs main 35.3% (−2.2pp, p=0.680) | 35.6% vs 34.4% (+1.3pp, p=0.774) | **NO MERGE** |
+
+Neither candidate shows consistent improvement (first gates positive,
+extended neutral/negative, combined dead neutral) — the pre-registered
+keep rule (no-regression + consistent improvement) is not met. The
+first gates' +8..+17pp were substantially noise; the extended protocol
+caught it, exactly the fluke risk the user flagged.
+
+**Paper finding:** node-count reductions of −54% (LMR) and −12.5%
+(aspiration) produced ZERO measurable strength gain at 200ms in this
+eval-limited engine (time curve: only ~+110 Elo per 10x time). Search
+efficiency gains do not convert while the eval is the bottleneck —
+the lever is evaluation (E5 batch now screening). Branches e3-a/e3-b
+preserved for combination experiments with eval improvements.
