@@ -39,6 +39,7 @@ impl Evaluate for BasicEval {
             }
         }
         score + bishop_pair_bonus(white_bishops, black_bishops) + bad_bishop_penalty(board)
+            + king_tropism(board, phase)
     }
 }
 
@@ -124,8 +125,9 @@ fn material_value(kind: Kind) -> i32 {
 }
 
 // Game phase: the total non-pawn material on the board, both colors.
-// Pawns and kings never count. Used to taper the king table between
-// its middlegame and endgame forms (see tapered_king_value).
+// Pawns and kings never count. Used to taper the king table and king
+// tropism (see tapered_value) between their middlegame and endgame
+// forms.
 fn game_phase(board: &Board) -> i32 {
     let mut phase = 0;
     for piece in board.pieces.iter().flatten() {
@@ -162,27 +164,101 @@ fn piece_square_value(kind: Kind, square: i32, color: Color, phase: i32) -> i32 
     }
 }
 
-// Non-pawn material (both colors) at which the king table is fully
-// middlegame again: a queen plus three rooks (2_400 cp), about 37% of
-// the starting position's 6_400 cp of non-pawn material. Below it the
-// endgame table fades in linearly, and at phase 0 (bare kings and
-// pawns only) it applies exactly. King activity only pays once
-// material is genuinely scarce, so the middlegame table stays
-// dominant through the middlegame.
-const KING_TAPER_CAP: i32 = 2_400;
+// Non-pawn material (both colors) at which the tapered terms are
+// fully middlegame again: a queen plus three rooks (2_400 cp), about
+// 37% of the starting position's 6_400 cp of non-pawn material. Below
+// it the endgame forms fade in linearly, and at phase 0 (bare kings
+// and pawns only) they apply exactly. King activity only pays once
+// material is genuinely scarce, so the middlegame forms stay dominant
+// through the middlegame. Shared by the king table and king tropism.
+const PHASE_TAPER_CAP: i32 = 2_400;
+
+// The phase-taper interpolation shared by every tapered term: phase
+// >= PHASE_TAPER_CAP yields the middlegame value exactly and phase ==
+// 0 the endgame value exactly; in between the division truncates
+// toward zero.
+fn tapered_value(middlegame: i32, endgame: i32, phase: i32) -> i32 {
+    if phase >= PHASE_TAPER_CAP {
+        return middlegame;
+    }
+    (middlegame * phase + endgame * (PHASE_TAPER_CAP - phase)) / PHASE_TAPER_CAP
+}
 
 // The tapered king bonus: interpolate between the middlegame table
 // (king safety: stay back) and the endgame table (king activity:
-// centralize) by the game phase. phase >= KING_TAPER_CAP yields the
-// middlegame table exactly and phase == 0 the endgame table exactly;
-// in between the division truncates toward zero.
+// centralize) by the game phase.
 fn tapered_king_value(index: usize, phase: i32) -> i32 {
-    let middlegame = KING_TABLE_MIDDLEGAME[index];
-    if phase >= KING_TAPER_CAP {
-        return middlegame;
+    tapered_value(
+        KING_TABLE_MIDDLEGAME[index],
+        KING_TABLE_ENDGAME[index],
+        phase,
+    )
+}
+
+// Chebyshev distance between two board squares (the king-move
+// distance). Squares must be valid board squares (0..64).
+fn chebyshev(a: i32, b: i32) -> i32 {
+    let dx = (a % 8 - b % 8).abs();
+    let dy = (a / 8 - b / 8).abs();
+    dx.max(dy)
+}
+
+// King tropism light (experiment E7-T3, see E7-LOG.md): a small
+// middlegame bonus for each own piece near the ENEMY king — a
+// probabilistic attack-building signal (Crafty-style tropism, clamped
+// like Crafty's accumulator). Piece weights follow the Kaufman 6:3:2
+// ratio (Q6 / R3 / N2 / B2) scaled by closeness (4 − Chebyshev
+// distance; distances 1..=3 count, so adjacent is worth triple); the
+// per-side total is capped at 24 cp and tapered to ZERO in the
+// endgame (endgame component 0) so endgame king activity is never
+// penalized and dead draws are not inflated — the E5-c lesson.
+// White-perspective: White's bonus adds to the score, Black's
+// subtracts. Kingless FENs skip the term without panicking.
+const TROPISM_CAP: i32 = 24;
+
+// The White-perspective king-tropism bonus of a position.
+fn king_tropism(board: &Board, phase: i32) -> i32 {
+    // King squares per side: side 0 = White, 1 = Black.
+    let mut kings = [None; 2];
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece {
+            if p.kind == Kind::King {
+                let side = match p.color {
+                    Color::White => 0,
+                    Color::Black => 1,
+                };
+                kings[side] = Some(square as i32);
+            }
+        }
     }
-    let endgame = KING_TABLE_ENDGAME[index];
-    (middlegame * phase + endgame * (KING_TAPER_CAP - phase)) / KING_TAPER_CAP
+    let mut units = [0; 2];
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece {
+            let side = match p.color {
+                Color::White => 0,
+                Color::Black => 1,
+            };
+            let Some(enemy_king) = kings[1 - side] else {
+                continue;
+            };
+            let weight = match p.kind {
+                Kind::Knight | Kind::Bishop => 4,
+                Kind::Rook => 6,
+                Kind::Queen => 12,
+                _ => 0,
+            };
+            if weight == 0 {
+                continue;
+            }
+            let distance = chebyshev(square as i32, enemy_king);
+            if (1..=3).contains(&distance) {
+                units[side] += weight * (4 - distance);
+            }
+        }
+    }
+    let white = tapered_value(units[0].min(TROPISM_CAP), 0, phase);
+    let black = tapered_value(units[1].min(TROPISM_CAP), 0, phase);
+    white - black
 }
 
 // Piece-square tables from the Chess Programming Wiki "Simplified

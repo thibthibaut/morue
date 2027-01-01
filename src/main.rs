@@ -1225,7 +1225,7 @@ mod tests {
         let board = Board::from_fen("8/2P5/8/8/8/8/8/k6K w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 150, "eval before promotion");
         // The promoted piece raises the phase (queen: 900, knight: 320,
-        // both below KING_TAPER_CAP), so the kings taper toward the
+        // both below PHASE_TAPER_CAP), so the kings taper toward the
         // middlegame table and net +18 (queen) resp. +6 (knight) on top
         // of the piece's own value
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
@@ -1246,7 +1246,7 @@ mod tests {
         let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 0, "eval before castling");
 
-        // Four rooks give phase 2000, below KING_TAPER_CAP (2400), so
+        // Four rooks give phase 2000, below PHASE_TAPER_CAP (2400), so
         // the king entries taper: O-O: K g1 reads
         // (30*2000 + 0*400)/2400 = 25 against k e8's 0, R f1 adds 0;
         // O-O-O: K c1 reads (10*2000 + 0*400)/2400 = 8, R d1 adds +5
@@ -1301,12 +1301,17 @@ mod tests {
         // Ruy Lopez after 1. e4 e5 2. Nf3 Nc6 3. Bb5, black to move.
         // Hand-computed from the tables: the e-pawn and knight moves
         // cancel out symmetrically, and the bishop f1 -> b5 gains +15
-        // (f1: -10, b5: +5)
+        // (f1: -10, b5: +5). King tropism (E7-T3, kept 2x gene) adds
+        // +4: Bb5 sits at Chebyshev distance 3 from the black king e8
+        // (bishop weight 4 x (4-3)), phase 6400 >= PHASE_TAPER_CAP so
+        // the middlegame value applies exactly, and no black piece is
+        // within 3 of the white king. 15 + 4 = 19 (verified against
+        // the release binary; pre-term reference: 15).
         let board = Board::from_fen(
             "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
         )
         .unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 15, "eval of the Ruy Lopez position");
+        assert_eq!(BasicEval.evaluate(&board), 19, "eval of the Ruy Lopez position");
     }
 
     #[test]
@@ -1346,7 +1351,8 @@ mod tests {
         // Square color of index s = (file + rank) % 2, a1 = dark.
         // All values hand-computed here and cross-checked against the
         // release binary's --eval mode; reference (pre-term) scores
-        // noted for the delta.
+        // noted for the delta. (Pins verified in the E7 combo build:
+        // no FEN below also fires king tropism.)
         //
         // Bc1 (dark) + own pawn b2 (dark), bare kings: baseline
         // 430 (Bc1: 330 − 10 PST; Pb2: 100 + 10 PST; kings cancel),
@@ -1416,6 +1422,105 @@ mod tests {
     }
 
     #[test]
+    fn test_eval_king_tropism() {
+        // King tropism light (E7-T3, kept at the 2x gene: Q12/R6/N4/B4,
+        // cap 24 — see E7-LOG.md for the gene sweep): own N/B/R/Q near
+        // the ENEMY king earn weight x (4 - Chebyshev distance) for
+        // distances 1..=3, per-side cap 24, tapered to 0 in the
+        // endgame. All values hand-computed here and cross-checked
+        // against the release binary's --eval mode; reference
+        // (pre-term) scores noted for the delta.
+        //
+        // Qd7 adjacent to the black king e8 (d=1 -> 12x3 = 36 units,
+        // capped to 24), phase 2900 >= PHASE_TAPER_CAP so the
+        // middlegame value applies exactly; the rooks are all at
+        // distance 7. Baseline 900 (Qd7 PST 0, rooks and kings
+        // cancel) -> 924 (ref: 900).
+        let board = Board::from_fen("r3k2r/3Q4/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 924, "queen adjacent to the enemy king");
+
+        // Turn independence: the eval ignores the side to move.
+        for turn in ["w", "b"] {
+            let fen = format!("r3k2r/3Q4/8/8/8/8/8/R3K2R {turn} KQkq - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), 924, "turn independence for {fen}");
+        }
+
+        // Endgame taper: Re7 adjacent to ke8 (d=1 -> 6x3 = 18 units) at
+        // phase 500 tapers to 18*500/2400 = 3 (truncating division).
+        // Baseline 510 (Re7 PST +10) -> 513 (ref: 510).
+        let board = Board::from_fen("4k3/4R3/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 513, "tropism tapered in the endgame");
+
+        // Cap: Qd7 (36) + Re7 (18) = 54 units capped to 24, at phase
+        // 1400 -> 24*1400/2400 = 14. Baseline 1410 -> 1424 (ref:
+        // 1410); without the cap the score would be 1441.
+        let board = Board::from_fen("4k3/3QR3/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 1424, "tropism capped at 24 units");
+
+        // The black mirror (black queen d2 adjacent to the white king
+        // e1) negates: -924.
+        let board = Board::from_fen("r3k2r/8/8/8/8/8/3q4/R3K2R b KQkq - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -924, "black tropism mirror");
+
+        // Radius edge: a knight at Chebyshev distance 4 earns nothing.
+        // Baseline 340 (Nd4 PST +20) unchanged.
+        let board = Board::from_fen("4k3/8/8/8/3N4/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 340, "distance 4 outside the radius");
+
+        // Dead-draw behavior (the E5-c lesson, disclosed in E7-LOG.md):
+        // at the kept 2x gene the taper no longer truncates lone-minor
+        // endgames to exactly 0 — KBvK with the bishop at distance 2
+        // earns 4x2 = 8 units -> 8*330/2400 = 1 cp (ref 335 -> 336),
+        // and KNNvK with both knights at distance 2 earns 16 units ->
+        // 16*640/2400 = 4 cp (ref 665 -> 669). The inflation is bounded
+        // by the cap and the taper (<= 24*phase/2400 cp) and is priced
+        // into the equal-bucket screen (+0.30%, within the +2% band);
+        // the pre-registered start gene (Q6/R3/N2/B2) truncates all of
+        // these to exactly 0 and is preserved as the conservative
+        // alternative in E7-LOG.md.
+        let board = Board::from_fen("4k3/8/2B5/8/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 336, "KBvK dead draw: +1 cp at 2x gene");
+        let board = Board::from_fen("4k3/8/3N1N2/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let score = BasicEval.evaluate(&board);
+        assert_eq!(score, 669, "KNNvK dead draw: +4 cp at 2x gene");
+        assert!(score - 665 <= 4, "dead-draw inflation must stay bounded");
+
+        // Win-flip counterexample: the term is additive and capped at
+        // 24 pre-taper, so it can never flip a decisive score; the
+        // KQ-vs-K win above stays +924 (ref +900) and its mirror
+        // stays -924.
+        let win = BasicEval.evaluate(
+            &Board::from_fen("r3k2r/3Q4/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap(),
+        );
+        assert!(win >= 900, "tropism must not flatten a clear win");
+    }
+
+    #[test]
+    fn test_eval_king_tropism_mirror_symmetry() {
+        // Color-mirrored positions must negate exactly (E7-T3): the
+        // enemy king and the attacking pieces swap colors together.
+        let fens = [
+            "r3k2r/3Q4/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "4k3/4R3/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/3QR3/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/3N4/8/8/4K3 w - - 0 1",
+            "4k3/8/2B5/8/8/8/8/4K3 w - - 0 1",
+            // Both sides attacking: white Qd7 near ke8, black qd2 near Ke1
+            "4k3/3Q4/8/8/8/8/3q4/4K3 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "king-tropism mirror symmetry failed for {fen}"
+            );
+        }
+    }
+
+    #[test]
     fn test_eval_king_endgame_rewards_centralization() {
         // Bare kings (phase 0): the endgame table applies exactly, and
         // a centralized king must outscore a cornered one. K d4 reads
@@ -1433,7 +1538,7 @@ mod tests {
 
     #[test]
     fn test_eval_king_taper_endpoints() {
-        // Full material (phase 6400 >= KING_TAPER_CAP): the middlegame
+        // Full material (phase 6400 >= PHASE_TAPER_CAP): the middlegame
         // table applies exactly. Startpos with the white king and the
         // g1 knight swapped: K g1 reads KING_TABLE_MIDDLEGAME[62] = +30
         // (was 0 on e1) and N e1 reads KNIGHT_TABLE[60] = -30 (was
@@ -1454,7 +1559,7 @@ mod tests {
     fn test_eval_king_taper_intermediate_phase() {
         // White K g1 vs black k e8 plus one mirrored rook pair (which
         // cancels exactly): phase = 2 * 500 = 1000, below
-        // KING_TAPER_CAP (2400), so each king entry is
+        // PHASE_TAPER_CAP (2400), so each king entry is
         // (MG * 1000 + EG * 1400) / 2400. K g1 reads index 62:
         // (30*1000 + 0*1400)/2400 = 12 (truncating 12.5); k e8 reads
         // index 60: 0 in both tables
@@ -1563,7 +1668,7 @@ mod tests {
 
     #[test]
     fn test_eval_king_taper_cap_boundary() {
-        // Phase exactly KING_TAPER_CAP (Q + 3R = 2400): the middlegame
+        // Phase exactly PHASE_TAPER_CAP (Q + 3R = 2400): the middlegame
         // table applies exactly. Pins the cap value — a cap of 2401
         // would interpolate and score 2434 instead of 2435 (both
         // verified against the release binary).
