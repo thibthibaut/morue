@@ -10,13 +10,19 @@ Pipeline (sequential, fail-closed at every step):
   1. Input gate.  Production mode (default) allows NO overrides: the public
      dev TSV must be the master-approved path with the master-approved
      SHA-256 and row count (constants below).  Sealed/holdout paths are
-     refused in every mode.  Synthetic mode must be requested explicitly
-     (--synthetic) and only accepts temp-directory fixtures.
+     refused in every mode for the dev TSV AND for --out-calibration-json,
+     --out-provenance-json and --work-root.  Synthetic mode must be
+     requested explicitly (--synthetic) and only accepts temp-directory
+     fixtures.  git/cargo/rustc are resolved on PATH (shutil.which; the
+     production invocation must set PATH to include ~/.cargo/bin) and are
+     recorded as absolute resolved path + binary file SHA-256 + the PATH
+     used; resolution failure aborts (fail closed).
   2. For each exact ref (label -> commit): verify the commit, create a FRESH
      disposable detached worktree, verify HEAD and a clean source tree, record
      the tracked-source SHA, then run `cargo generate-lockfile --offline`
-     (the pinned refs carry no tracked Cargo.lock; tracked source is never
-     edited — post-generation status must show only the untracked Cargo.lock).
+     (the pinned refs carry no tracked Cargo.lock and ignore it via .gitignore;
+     no tracked-source changes are allowed — the generated Cargo.lock may be
+     ignored (empty status) or untracked (`?? Cargo.lock`)).
      ALL generated lockfiles are preflighted byte-identical BEFORE any build;
      on mismatch the run aborts before building.  Then build sequentially
      with `cargo build --release --locked -j1` into fresh clean target dirs.
@@ -29,7 +35,9 @@ Pipeline (sequential, fail-closed at every step):
      binary SHA-256s, scorer SHA, default constants) against this run.
   4. Emit the calibration JSON and the wrapper provenance JSON (binding
      label -> commit -> binary SHA -> calibration JSON SHA -> tool/build/
-     input hashes) via temp file + atomic replace, only on complete success.
+     input hashes) as ONE transaction: both are staged as temp files and
+     atomically renamed (os.replace); on any failure every file this run
+     created is removed, so complete success alone leaves the bound pair.
      Existing outputs are refused (never overwritten).
 
 Synthetic mode (--synthetic) exists for tests only: temp fixtures plus fake
@@ -49,10 +57,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -333,8 +343,10 @@ def build_ref(worktree: Path, target_dir: Path, cargo_bin, label, log_path: Path
 def generate_lockfile(worktree: Path, cargo_bin, label, log_path: Path):
     """Run `cargo generate-lockfile --offline` in the disposable worktree.
 
-    The pinned refs carry no tracked Cargo.lock; generation adds an UNTRACKED
-    lockfile only.  Tracked source is never edited (verified separately).
+    The pinned refs carry no tracked Cargo.lock and ignore it via .gitignore;
+    generation adds only the generated Cargo.lock, which real git reports as
+    ignored (empty status) or untracked (`?? Cargo.lock`).  No tracked-source
+    changes are allowed (verified separately).
     """
     argv = [cargo_bin, *GENLOCK_ARGS]
     proc = run_argv(argv, cwd=worktree)
@@ -357,15 +369,21 @@ def generate_lockfile(worktree: Path, cargo_bin, label, log_path: Path):
 
 
 def verify_post_generation_status(git_bin, worktree: Path, label) -> None:
-    """After generation, status may show ONLY the untracked Cargo.lock."""
+    """After generation, status must show no tracked-source changes.
+
+    Allowed: empty status (generated Cargo.lock ignored via .gitignore — the
+    normal case for the pinned refs) or only `?? Cargo.lock` (untracked).
+    Any other line — tracked modification or unexpected file — aborts.
+    """
     proc = run_argv(git_argv(git_bin, worktree, "status", "--porcelain"))
     if proc.returncode != 0:
         raise WrapperError(f"git status failed for {label!r} (rc={proc.returncode})")
     bad = [l for l in proc.stdout.splitlines() if l.strip() and l.strip() != "?? Cargo.lock"]
     if bad:
         raise WrapperError(
-            f"tracked source modified during lockfile generation for {label!r} "
-            f"({len(bad)} unexpected status lines)"
+            f"tracked source modified or unexpected status after lockfile generation "
+            f"for {label!r} ({len(bad)} unexpected lines; allowed: empty status or "
+            f"'?? Cargo.lock' only)"
         )
 
 
@@ -376,6 +394,79 @@ def find_binary(target_dir: Path, bin_name: str, label) -> Path:
     if not os.access(cand, os.X_OK):
         raise WrapperError(f"built binary not executable for {label!r}: {cand}")
     return cand
+
+
+RUSTUP_PROXY_NOTE = (
+    "file_sha256 is of the resolved executable file; when it is a rustup proxy "
+    "hardlink it identifies the proxy, not the selected toolchain — see "
+    "actual_toolchain_path / actual_toolchain_file_sha256 and the recorded "
+    "cargo_version / rustc_version strings"
+)
+
+
+def resolve_executable(requested, default_name: str):
+    """Resolve an executable to an absolute path; fail closed if impossible.
+
+    Production refuses --*-bin overrides, so `requested` is None and the
+    default name is resolved on the run's PATH (pookie sets PATH to include
+    ~/.cargo/bin).  Synthetic mode may pass an explicit path.
+    """
+    cand = requested or default_name
+    if os.path.isabs(cand) or os.sep in cand:
+        path = os.path.realpath(os.path.expanduser(cand))
+        if not os.path.isfile(path):
+            raise WrapperError(f"executable not found: {path}")
+        return path, cand
+    found = shutil.which(cand)
+    if not found:
+        raise WrapperError(
+            f"cannot resolve executable {cand!r} on PATH (fail closed); the production "
+            f"invocation must set PATH to include the toolchain bin dir (pookie: ~/.cargo/bin)"
+        )
+    return os.path.realpath(found), cand
+
+
+def toolchain_entry(requested, default_name: str) -> dict:
+    """Provenance for one toolchain executable, with honest rustup-proxy recording."""
+    path, req = resolve_executable(requested, default_name)
+    entry = {
+        "requested": req,
+        "resolved_path": path,
+        "file_sha256": sha256_file(path),
+        "rustup_proxy": None,
+        "rustup_proxy_note": RUSTUP_PROXY_NOTE,
+        "actual_toolchain_path": None,
+        "actual_toolchain_file_sha256": None,
+    }
+    rustup = shutil.which("rustup")
+    if rustup:
+        rustup = os.path.realpath(rustup)
+        try:
+            is_proxy = os.path.samefile(path, rustup)
+        except OSError:
+            is_proxy = False
+        entry["rustup_proxy"] = is_proxy
+        if is_proxy:
+            # Best-effort honest resolution of the actual toolchain binary.
+            proc = run_argv([rustup, "which", os.path.basename(path)])
+            if proc.returncode == 0 and proc.stdout.strip():
+                actual = proc.stdout.strip()
+                entry["actual_toolchain_path"] = actual
+                if os.path.isfile(actual):
+                    entry["actual_toolchain_file_sha256"] = sha256_file(actual)
+                else:
+                    entry["actual_toolchain_note"] = (
+                        "rustup which resolved a path not present on this machine; "
+                        "file SHA not recorded"
+                    )
+            else:
+                entry["actual_toolchain_note"] = (
+                    f"rustup which failed (rc={proc.returncode}); actual toolchain "
+                    f"path not recorded"
+                )
+    else:
+        entry["rustup_proxy_note"] = RUSTUP_PROXY_NOTE + " (rustup not found on PATH; proxy check skipped)"
+    return entry
 
 
 def tool_version(bin_path) -> str:
@@ -458,39 +549,71 @@ def verify_calibration_output(doc, gate: dict, ref_bins, core_tool: Path, jobs: 
 # ---------------------------------------------------------------------------
 
 
-def atomic_write_bytes(path: Path, data: bytes) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        raise WrapperError(f"output exists, refusing to overwrite: {path}")
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+def write_output_pair(out_cal: Path, cal_bytes: bytes, out_prov: Path, prov_bytes: bytes) -> None:
+    """Transactional two-output commit.
+
+    No-overwrite is enforced before staging; each rename is atomic
+    (os.replace).  Both outputs are staged as temp files first; if anything
+    fails, every file this call created (temps and any already-renamed
+    output) is removed, so complete success alone leaves the bound pair on
+    disk — a calibration JSON can never be left without its provenance.
+
+    The CALIB_WRAPPER_TEST_FAIL_SECOND_WRITE / CALIB_WRAPPER_TEST_FAIL_SECOND_RENAME
+    env hooks exist only for the synthetic test suite (failure injection).
+    """
+    out_cal = Path(out_cal)
+    out_prov = Path(out_prov)
+    for p in (out_cal, out_prov):
+        if p.exists():
+            raise WrapperError(f"output exists, refusing to overwrite: {p}")
+    out_cal.parent.mkdir(parents=True, exist_ok=True)
+    out_prov.parent.mkdir(parents=True, exist_ok=True)
+    temps = []
+    renamed = []
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
+        for i, (dest, data) in enumerate(((out_cal, cal_bytes), (out_prov, prov_bytes))):
+            if i == 1 and os.environ.get("CALIB_WRAPPER_TEST_FAIL_SECOND_WRITE") == "1":
+                raise WrapperError("injected second-write failure (test hook)")
+            fd, tmp = tempfile.mkstemp(dir=str(dest.parent), prefix=dest.name + ".", suffix=".tmp")
+            temps.append((Path(tmp), dest))
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+        for i, (tmp, dest) in enumerate(temps):
+            os.replace(tmp, dest)
+            renamed.append(dest)
+            if i == 0 and os.environ.get("CALIB_WRAPPER_TEST_FAIL_SECOND_RENAME") == "1":
+                raise WrapperError("injected second-rename failure (test hook)")
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        for tmp, _ in temps:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        for dest in renamed:
+            try:
+                os.unlink(dest)
+            except OSError:
+                pass
         raise
 
 
-def fresh_work_root(args) -> Path:
+def work_root_path(args) -> Path:
+    """Candidate work-root path (NOT created yet, so sealed checks run first)."""
     if args.work_root is not None:
-        root = Path(args.work_root)
-        if root.exists():
-            raise WrapperError(f"work root exists (not fresh): {root}")
-        root.mkdir(parents=True)
-        return root
+        return Path(os.path.expanduser(args.work_root))
     if args.synthetic:
-        return Path(tempfile.mkdtemp(prefix="calib-synth-"))
+        return Path(tempfile.gettempdir()) / f"calib-synth-{uuid.uuid4().hex[:12]}"
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    root = Path(os.path.expanduser(f"~/ws/calibration-production/{stamp}-{os.getpid()}"))
-    root.mkdir(parents=True, exist_ok=False)
-    return root
+    return Path(os.path.expanduser(f"~/ws/calibration-production/{stamp}-{os.getpid()}"))
+
+
+def create_work_root(path: Path) -> Path:
+    if path.exists():
+        raise WrapperError(f"work root exists (not fresh): {path}")
+    path.mkdir(parents=True)
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -579,37 +702,46 @@ def main(argv=None) -> int:
     try:
         gate = gate_input(args)
         refs = parse_refs(args)
-        git_bin = args.git_bin or "git"
-        cargo_bin = args.cargo_bin or "cargo"
-        rustc_bin = args.rustc_bin or "rustc"
         core_tool = Path(args.core_tool).resolve() if args.core_tool else CORE_TOOL_PATH
         if not core_tool.is_file():
             raise WrapperError(f"core tool not found: {core_tool}")
         repo = Path(args.repo).resolve() if args.repo else REPO_ROOT
 
-        out_cal = Path(args.out_calibration_json) if args.out_calibration_json else None
-        out_prov = Path(args.out_provenance_json) if args.out_provenance_json else None
+        # Resolve git/cargo/rustc on PATH (fail closed) and record absolute
+        # path + file SHA-256 + the PATH used.  Production refuses --*-bin
+        # overrides, so resolution uses the default names on the run's PATH
+        # (the pookie invocation sets PATH to include ~/.cargo/bin).
+        git_entry = toolchain_entry(args.git_bin, "git")
+        cargo_entry = toolchain_entry(args.cargo_bin, "cargo")
+        rustc_entry = toolchain_entry(args.rustc_bin, "rustc")
+        git_bin = git_entry["resolved_path"]
+        cargo_bin = cargo_entry["resolved_path"]
+        rustc_bin = rustc_entry["resolved_path"]
+
+        work_root = work_root_path(args)
+        out_cal = Path(args.out_calibration_json) if args.out_calibration_json else work_root / "calibration.json"
+        out_prov = Path(args.out_provenance_json) if args.out_provenance_json else work_root / "wrapper_provenance.json"
+
+        # Sealed/holdout refusal applies to the dev TSV (gate) AND to every
+        # output/work path, in ALL modes, before anything is created.
+        for p in (out_cal, out_prov, work_root):
+            check_sealed_path(resolve(p))
         for p in (out_cal, out_prov):
-            if p is not None and p.exists():
+            if p.exists():
                 raise WrapperError(f"output exists, refusing to overwrite: {p}")
 
         for label, commit in refs:  # verify all commits before creating anything
             verify_commit(git_bin, repo, label, commit)
 
-        work_root = fresh_work_root(args)
-        if out_cal is None:
-            out_cal = work_root / "calibration.json"
-        if out_prov is None:
-            out_prov = work_root / "wrapper_provenance.json"
-        for p in (out_cal, out_prov):
-            if p.exists():
-                raise WrapperError(f"output exists, refusing to overwrite: {p}")
+        work_root = create_work_root(work_root)
 
         toolchain = {
-            "git_bin": str(git_bin),
-            "cargo_bin": str(cargo_bin),
+            "path_used": os.environ.get("PATH", ""),
+            "path_note": "production invocation must set PATH to include ~/.cargo/bin so cargo/rustc/git resolve; the PATH used is recorded here",
+            "git": git_entry,
+            "cargo": cargo_entry,
+            "rustc": rustc_entry,
             "cargo_version": tool_version(cargo_bin),
-            "rustc_bin": str(rustc_bin),
             "rustc_version": tool_version(rustc_bin),
         }
         toolchain["cargo_version_sha256"] = sha256_text(toolchain["cargo_version"])
@@ -694,7 +826,7 @@ def main(argv=None) -> int:
         verify_calibration_output(doc, gate, ref_bins, core_tool, args.jobs)
 
         lock_preflight = {
-            "policy": "cargo generate-lockfile --offline in each fresh disposable worktree after HEAD/clean-source verification; tracked source is never edited (post-generation status must show only the untracked Cargo.lock); all generated lockfiles are preflighted byte-identical BEFORE any build",
+            "policy": "cargo generate-lockfile --offline in each fresh disposable worktree after HEAD/clean-source verification; no tracked-source changes allowed (generated Cargo.lock may be ignored — empty status — or untracked `?? Cargo.lock`); all generated lockfiles are preflighted byte-identical BEFORE any build",
             "required_byte_identical": True,
             "all_byte_identical": True,
             "abort_before_build_on_mismatch": True,
@@ -704,8 +836,7 @@ def main(argv=None) -> int:
         prov = build_provenance(args, gate, refs_records, ref_bins, toolchain, repo, work_root,
                                 core_tool, core_argv, cal_sha, out_cal, out_prov, lock_preflight)
         prov_bytes = (json.dumps(prov, indent=2) + "\n").encode("utf-8")
-        atomic_write_bytes(out_cal, cal_bytes)
-        atomic_write_bytes(out_prov, prov_bytes)
+        write_output_pair(out_cal, cal_bytes, out_prov, prov_bytes)
         return 0
     except WrapperError as exc:
         sys.stderr.write(f"error: {exc}\n")

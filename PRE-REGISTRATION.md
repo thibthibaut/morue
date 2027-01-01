@@ -108,8 +108,9 @@ no real cargo, engines, data, or sealed files).
 - Per ref: all commits verified up front, then FRESH disposable detached
   worktree, HEAD + clean-source verified, tracked-source SHA recorded, then
   `cargo generate-lockfile --offline` (the pinned refs carry no tracked
-  Cargo.lock; tracked source is never edited — post-generation status must
-  show only the untracked Cargo.lock).  ALL generated lockfiles are
+  Cargo.lock and ignore it via .gitignore; no tracked-source changes — the
+  generated Cargo.lock may be ignored (empty status) or untracked
+  (`?? Cargo.lock`)).  ALL generated lockfiles are
   preflighted byte-identical BEFORE any build (mismatch aborts pre-build);
   the generated lockfile SHA is recorded separately from the tracked-source
   SHA.  Then sequential `cargo build --release --locked -j1` into fresh clean
@@ -118,17 +119,28 @@ no real cargo, engines, data, or sealed files).
 - Input gate: production public dev ONLY at the master-approved path
   (`~/data/sample_dev.tsv`) with SHA-256
   `beeb97c70cfb9da93073ed682572edd2855889b7bd12089f3c6b9e3af2108fc6` and
-  n = 46,553; sealed/holdout paths refused in every mode; ALL production
-  overrides refused; `--synthetic` must be explicit and accepts only temp
-  fixtures.
+  n = 46,553; sealed/holdout paths refused in every mode for the dev TSV AND
+  for `--out-calibration-json`, `--out-provenance-json` and `--work-root`;
+  ALL production overrides refused; `--synthetic` must be explicit and
+  accepts only temp fixtures.
+- Toolchain provenance: git/cargo/rustc resolved on PATH (`shutil.which`;
+  the production invocation sets PATH to include `~/.cargo/bin`), recorded
+  as absolute resolved path + binary file SHA-256 + the PATH used;
+  resolution failure aborts (fail closed). Rustup proxy hardlinks are
+  recorded honestly (proxy flag + best-effort actual toolchain path/SHA via
+  `rustup which`) with the proxy-vs-toolchain SHA limitation noted.
+- Transactional outputs: both JSONs are staged as temp files and atomically
+  renamed as ONE transaction; any failure removes every file the run
+  created, so only complete success leaves the bound pair (injected
+  second-write / second-rename failure tests); no-overwrite preserved.
 - Core tool invoked with DEFAULTS ONLY (no margin/SD0/legacy/target
   overrides), `--jobs` 1 or 2, exit 0 required, output JSON hashed and
   binding-cross-checked (dev SHA/count, commits, binary SHA-256s, scorer
   SHA, default constants).
-- Wrapper provenance JSON emitted ONLY on complete success via temp +
-  atomic replace, binding label -> commit -> binary SHA -> calibration JSON
-  SHA -> tool/build/input hashes; existing outputs refused; any failure
-  emits no calibration JSON (exit 2, clean message, no traceback).
+- Wrapper provenance JSON emitted ONLY on complete success, binding label ->
+  commit -> binary SHA -> calibration JSON SHA -> tool/build/input hashes;
+  existing outputs refused; any failure emits no calibration JSON (exit 2,
+  clean message, no traceback).
 
 Amendments to this pre-registration are logged transparently (repo rule,
 METRICS.md rule 1).

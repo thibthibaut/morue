@@ -55,9 +55,11 @@ def main():
             print(" M src/main.rs")
         elif env.get("FAKE_GIT_POSTGEN_EDIT") == "1" and lock.exists():
             print(" M src/main.rs")
-        if lock.exists():
+        # FAKE_GIT_IGNORE_LOCK=1 emulates .gitignore ignoring Cargo.lock:
+        # real git then reports an EMPTY status after generation.
+        if lock.exists() and env.get("FAKE_GIT_IGNORE_LOCK") != "1":
             print("?? Cargo.lock")
-        if env.get("FAKE_GIT_EXTRA_UNTRACKED") == "1":
+        if env.get("FAKE_GIT_EXTRA_UNTRACKED") == "1" and lock.exists():
             print("?? extra.txt")
         return
     if args[:2] == ["worktree", "add"]:
@@ -151,6 +153,29 @@ main()
 
 FAKE_RUSTC_SRC = '#!/usr/bin/env python3\nprint("rustc 1.85.0-fake (fake-rustc 2027-01-02)")\n'
 
+FAKE_RUSTUP_SRC = r'''#!/usr/bin/env python3
+import os, sys
+
+def main():
+    name = os.path.basename(sys.argv[0])
+    args = sys.argv[1:]
+    if name == "rustup":
+        if args[:1] == ["which"]:
+            print(os.environ.get("FAKE_RUSTUP_WHICH_RESULT", ""))
+            return
+        if args[:1] == ["--version"]:
+            print("rustup 1.0.0-fake")
+            return
+        sys.exit(2)
+    # invoked through a proxy hardlink named cargo/rustc: delegate to the real fake
+    target = os.environ.get("FAKE_CARGO_REAL")
+    if not target:
+        sys.exit(2)
+    os.execv(target, [target] + args)
+
+main()
+'''
+
 FAKE_CORE_SRC = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 
@@ -235,9 +260,13 @@ class WrapperTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         d = Path(self.tmp.name)
         self.dir = d
-        self.git_bin = write_bin(d / "fake_git", FAKE_GIT_SRC)
-        self.cargo_bin = write_bin(d / "fake_cargo", FAKE_CARGO_SRC)
-        self.rustc_bin = write_bin(d / "fake_rustc", FAKE_RUSTC_SRC)
+        self.bindir = d / "bin"
+        self.bindir.mkdir()
+        self.git_bin = write_bin(self.bindir / "git", FAKE_GIT_SRC)
+        self.cargo_bin = write_bin(self.bindir / "cargo", FAKE_CARGO_SRC)
+        self.rustc_bin = write_bin(self.bindir / "rustc", FAKE_RUSTC_SRC)
+        self.fake_rustup = write_bin(self.bindir / "rustup", FAKE_RUSTUP_SRC)
+        self.fake_cargo_real = write_bin(self.bindir / "cargo_real", FAKE_CARGO_SRC)
         self.fake_core = write_bin(d / "fake_core", FAKE_CORE_SRC)
         self.repo = d / "repo"
         self.repo.mkdir()
@@ -254,20 +283,20 @@ class WrapperTests(unittest.TestCase):
         self.cargo_log = d / "cargo.log"
         self.refs = [("main", "1" * 40), ("candA", "2" * 40), ("candB", "3" * 40)]
 
-    def base_args(self):
+    def base_args(self, include_bins=True):
         args = [
             "--synthetic",
             "--dev-tsv", str(self.dev),
             "--expect-dev-sha256", self.dev_sha,
             "--expect-dev-count", str(self.dev_count),
             "--repo", str(self.repo),
-            "--git-bin", self.git_bin,
-            "--cargo-bin", self.cargo_bin,
-            "--rustc-bin", self.rustc_bin,
             "--work-root", str(self.work_root),
             "--out-calibration-json", str(self.out_cal),
             "--out-provenance-json", str(self.out_prov),
         ]
+        if include_bins:
+            args += ["--git-bin", self.git_bin, "--cargo-bin", self.cargo_bin,
+                     "--rustc-bin", self.rustc_bin]
         for label, commit in self.refs:
             args += ["--ref", f"{label}={commit}"]
         return args
@@ -364,7 +393,7 @@ class WrapperTests(unittest.TestCase):
                              hashlib.sha256(json.dumps(rec["build_command"]).encode()).hexdigest(),
                              msg=label)
             self.assertEqual(rec["build_command"][1:5], ["build", "--release", "--locked", "-j1"])
-            self.assertTrue(rec["build_command"][0].endswith("fake_cargo"))
+            self.assertEqual(rec["build_command"][0], os.path.realpath(self.cargo_bin))
             self.assertIn("--target-dir", rec["build_command"])
             self.assertEqual(rec["build_returncode"], 0)
 
@@ -418,11 +447,20 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(entry["legacy_reference_se"], core.DEFAULT_LEGACY_REFERENCE_SE[b])
         self.assertEqual(cal["tool"]["scorer_sha256"], sha256_of(CORE_PATH))
 
-        # toolchain versions recorded.
-        self.assertIn("fake", prov["toolchain"]["cargo_version"])
-        self.assertIn("fake", prov["toolchain"]["rustc_version"])
-        self.assertEqual(prov["toolchain"]["cargo_version_sha256"],
-                         hashlib.sha256(prov["toolchain"]["cargo_version"].encode()).hexdigest())
+        # toolchain provenance: resolved absolute paths + file SHAs + PATH used.
+        tc = prov["toolchain"]
+        self.assertIn("fake", tc["cargo_version"])
+        self.assertIn("fake", tc["rustc_version"])
+        self.assertEqual(tc["cargo_version_sha256"],
+                         hashlib.sha256(tc["cargo_version"].encode()).hexdigest())
+        self.assertEqual(tc["path_used"], os.environ.get("PATH", ""))
+        self.assertIn("~/.cargo/bin", tc["path_note"])
+        for name in ("git", "cargo", "rustc"):
+            e = tc[name]
+            self.assertTrue(os.path.isabs(e["resolved_path"]), msg=name)
+            self.assertEqual(e["file_sha256"], sha256_of(e["resolved_path"]), msg=name)
+            self.assertIn(e["rustup_proxy"], (True, False, None), msg=name)
+            self.assertIn("proxy", e["rustup_proxy_note"], msg=name)
 
         # builds were sequential and in ref order (non-overlapping intervals).
         events = {}
@@ -571,10 +609,139 @@ class WrapperTests(unittest.TestCase):
         self.assertEqual(list(self.work_root.glob("build-*.log")), [])
         self.assertEqual(list(self.work_root.glob("target-*")), [])
 
+    def _status_of(self, worktree, env=None):
+        full_env = dict(os.environ)
+        if env:
+            full_env.update(env)
+        proc = subprocess.run([self.git_bin, "-C", str(worktree), "status", "--porcelain"],
+                              capture_output=True, text=True, env=full_env)
+        return proc.stdout
+
+    def test_empty_ignored_status_success(self):
+        # The real refs ignore Cargo.lock via .gitignore (line 8), so real
+        # `git status --porcelain` after generation is normally EMPTY.  The
+        # wrapper must accept empty status while staying fail-closed.
+        proc = self.run_wrapper(env={"FAKE_GIT_IGNORE_LOCK": "1"})
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        prov = json.loads(self.out_prov.read_text())
+        for rec in prov["refs"]:
+            self.assertTrue(rec["post_generation_status_verified"], msg=rec["label"])
+            # the fake git really reported an EMPTY (ignored) status post-generation
+            self.assertEqual(
+                self._status_of(Path(rec["worktree"]), env={"FAKE_GIT_IGNORE_LOCK": "1"}), ""
+            )
+        self.assertTrue(prov["lockfile_preflight"]["all_byte_identical"])
+
+    def test_untracked_lockfile_status_success(self):
+        # Default fake git reports the generated lockfile as untracked
+        # (`?? Cargo.lock`); the wrapper must accept that status too.
+        proc = self.run_wrapper()
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        prov = json.loads(self.out_prov.read_text())
+        for rec in prov["refs"]:
+            self.assertTrue(rec["post_generation_status_verified"], msg=rec["label"])
+            self.assertEqual(self._status_of(Path(rec["worktree"])), "?? Cargo.lock\n")
+
+    def test_unexpected_status_line_rejected(self):
+        # Fail-closed: any status line other than empty / `?? Cargo.lock`
+        # (here an unexpected untracked file) must abort before any build.
+        proc = self.run_wrapper(env={"FAKE_GIT_EXTRA_UNTRACKED": "1"})
+        self.assert_abort(proc, "after lockfile generation")
+        self.assertEqual(list(self.work_root.glob("build-*.log")), [])
+
     def test_tracked_source_modified_during_generation(self):
         proc = self.run_wrapper(env={"FAKE_GIT_POSTGEN_EDIT": "1"})
         self.assert_abort(proc, "tracked source modified")
         self.assertEqual(list(self.work_root.glob("build-*.log")), [])
+
+    def test_sealed_output_and_work_paths_refused(self):
+        # Sealed-path refusal applies to output/work paths in ALL modes, not
+        # just the dev TSV: sealed-named paths must abort rc2 with no outputs
+        # and must not be created.
+        cases = [
+            ("--out-calibration-json", self.dir / "holdout_cal.json"),
+            ("--out-provenance-json", self.dir / "sealed_prov.json"),
+            ("--work-root", self.dir / "holdout_work"),
+        ]
+        for flag, path in cases:
+            with self.subTest(flag=flag):
+                args = self.base_args()
+                args[args.index(flag) + 1] = str(path)
+                proc = self.run_wrapper(args=args)
+                self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+                self.assertEqual(proc.stdout.strip(), "")
+                self.assertIn("sealed/holdout path refused", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertFalse(self.out_cal.exists())
+                self.assertFalse(self.out_prov.exists())
+                self.assertFalse(path.exists(), "sealed-named path must not be created")
+                self.assertFalse(self.work_root.exists())
+
+    def test_toolchain_resolution_via_path(self):
+        # Without --*-bin flags the wrapper resolves git/cargo/rustc on PATH
+        # (shutil.which) and records absolute path + file SHA + the PATH used.
+        env = {"PATH": str(self.bindir) + os.pathsep + os.environ.get("PATH", "")}
+        proc = self.run_wrapper(args=self.base_args(include_bins=False), env=env)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        prov = json.loads(self.out_prov.read_text())
+        tc = prov["toolchain"]
+        self.assertTrue(tc["path_used"].startswith(str(self.bindir)))
+        for name, fake in (("git", self.git_bin), ("cargo", self.cargo_bin), ("rustc", self.rustc_bin)):
+            e = tc[name]
+            self.assertEqual(e["resolved_path"], os.path.realpath(fake), msg=name)
+            self.assertEqual(e["file_sha256"], sha256_of(fake), msg=name)
+
+    def test_toolchain_resolution_fails_closed(self):
+        proc = self.run_wrapper(args=self.base_args(include_bins=False), env={"PATH": ""})
+        self.assert_abort(proc, "cannot resolve")
+        self.assertFalse(self.work_root.exists())
+
+    def test_rustup_proxy_honest_recording(self):
+        # cargo resolves to a hardlink of the fake rustup proxy: the wrapper
+        # must record the proxy honestly and best-effort resolve the actual
+        # toolchain binary via `rustup which`.
+        proxy = self.bindir / "cargo"
+        proxy.unlink()
+        os.link(self.fake_rustup, proxy)  # rustup proxies are hardlinks
+        env = {
+            "PATH": str(self.bindir) + os.pathsep + os.environ.get("PATH", ""),
+            "FAKE_CARGO_REAL": self.fake_cargo_real,
+            "FAKE_RUSTUP_WHICH_RESULT": str(proxy),
+        }
+        proc = self.run_wrapper(args=self.base_args(include_bins=False), env=env)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        prov = json.loads(self.out_prov.read_text())
+        e = prov["toolchain"]["cargo"]
+        self.assertTrue(e["rustup_proxy"])
+        self.assertEqual(e["resolved_path"], os.path.realpath(proxy))
+        self.assertEqual(e["file_sha256"], sha256_of(proxy))
+        self.assertEqual(e["actual_toolchain_path"], str(proxy))
+        self.assertEqual(e["actual_toolchain_file_sha256"], sha256_of(proxy))
+        self.assertIn("proxy", e["rustup_proxy_note"])
+        # git/rustc are regular files, not proxies
+        self.assertFalse(prov["toolchain"]["git"]["rustup_proxy"])
+        self.assertFalse(prov["toolchain"]["rustc"]["rustup_proxy"])
+
+    def test_second_rename_failure_rolls_back(self):
+        # Injected failure of the SECOND atomic rename: the already-renamed
+        # calibration JSON must be rolled back so no unbound output remains.
+        proc = self.run_wrapper(env={"CALIB_WRAPPER_TEST_FAIL_SECOND_RENAME": "1"})
+        self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+        self.assertIn("injected", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertFalse(self.out_cal.exists(), "rolled back: no calibration JSON without binding")
+        self.assertFalse(self.out_prov.exists())
+        leftovers = list(self.out_dir.glob("*.tmp")) if self.out_dir.exists() else []
+        self.assertEqual(leftovers, [])
+
+    def test_second_write_failure_rolls_back(self):
+        proc = self.run_wrapper(env={"CALIB_WRAPPER_TEST_FAIL_SECOND_WRITE": "1"})
+        self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+        self.assertIn("injected", proc.stderr)
+        self.assertFalse(self.out_cal.exists())
+        self.assertFalse(self.out_prov.exists())
+        leftovers = list(self.out_dir.glob("*.tmp")) if self.out_dir.exists() else []
+        self.assertEqual(leftovers, [])
 
     def test_work_root_not_fresh(self):
         self.work_root.mkdir()
