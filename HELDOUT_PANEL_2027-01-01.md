@@ -44,4 +44,4 @@ After these aggregate results are revealed, no new variant may be evaluated on t
 ## Independent fast evidence already fixed before this panel
 
 - Master full-dev static: E7 combo 137.8 (all buckets improved); E6-b2 138.5 (near-neutral); reference 138.6.
-- Master fixed-depth E6-b A/B had reference as A: reference 52.5% book / 51.4% endgame, therefore E6-b candidate 47.5% / 48.6%. Small n and not significant, but directionally negative; this is why E6-b cannot merge on MAE alone.
+- Master fixed-depth E6-b A/B had reference as A. Book: reference 52.5/100, candidate 47.5/100. Endgame: reference 53.5/104, candidate 50.5/104 (48.557692%). Combined: reference 106/204, candidate 98/204 (48.039216%). Small n and not significant, but directionally negative; this is why E6-b cannot merge on MAE alone.
