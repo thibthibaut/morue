@@ -453,13 +453,23 @@ timing confirmation still pending.
 - **No OPT timing results** — PR #20 opt-2-attack (OPEN) remains a technical
   pass only; clean d7/d8 timing pending a Mac-local window; wall-time fields
   from the load-elevated run are not used (jsonl
-  `pr20-opt2-attack-technical-pass-2027-01-01`). **OPT3 (PR #31, OPEN): Phase A
-  NOT RUN** — public PR head `596c72a0622824918be0dffbfe3e60b39b891cc3` (PR
-  body: no cargo/engine/bench/allocation/timing command has run; no candidate
-  binary SHA, no measured result). The current **`9a79468` runbook execution is
-  HELD for Phase B binary-SHA recipe/remap compatibility review** (master
-  instruction 2027-01-01; `9a79468` is **local/unpublished — not on origin**,
-  verified via `git ls-remote`) — **not execution-ready, not evidence**.
+  `pr20-opt2-attack-technical-pass-2027-01-01`). **OPT3 (PR #31, OPEN): Phase A NOT RUN /
+  execution HELD pending the binding A/B protocol** — public PR head
+  `596c72a0622824918be0dffbfe3e60b39b891cc3` (PR body: no
+  cargo/engine/bench/allocation/timing command has run; no candidate binary
+  SHA, no measured result). **Dated addendum 2027-01-01 ~13:15 UTC**
+  (master/reviewer-supplied local evidence): **e4c-review GO** for the
+  **LOCAL/UNPUBLISHED** OPT3 draft content SHA-256
+  `3c1212d7dce92d7de92fd10b09a1b9ade185efadce1e8d0221002b92ced7df8a` —
+  **detached worktrees + remap are sufficient; no git-archive is required**.
+  Artifact: `/Users/thibaut/ws/morue-opt3-legal-retain/target/opt3/PHASE_A_RUNBOOK.md`
+  (**not on origin**; local SHA-256 re-computed and matched). This GO covers
+  recipe sufficiency only, not execution authorization. Independently,
+  **panel-tool-review NO-GO for ADVANCE pin certification** until either
+  **same-toolchain duplicate-root A/B evidence** or a **fixed raw-flag harness
+  recipe** is supplied. **Pins are NOT certified; the recipe is NOT fully
+  execution-ready; Phase A remains NOT RUN and execution remains HELD pending
+  the binding A/B protocol — not evidence.**
 - **No E8 engine evaluation** for any revision (`BASELINE_E8.md` rev 5 header);
   E8 requires a fresh pre-registered holdout first.
 - **PR #33 regenerated report is merged but post-hoc** — file processing of
@@ -489,7 +499,7 @@ timing confirmation still pending.
 | #19 | E7 T2-only `df106ee` (bad-bishop penalty) | OPEN; ledgered precise screen 137.8789 (−0.53%) exists on main, but bar margin ~0.04cp so sealed/strength evidence still necessary (F9); any new PR #19 values not on main |
 | #20 | OPT2 opt-2-attack (allocation) | OPEN — TECHNICAL PASS / TIMING PENDING / NOT MERGE APPROVED; `not_evidence` (jsonl) |
 | #24 | E7b-T1 occupied-only gene b | OPEN — CANDIDATE, **comparator + protocol GO; G1+R5 ready for a FUTURE master token but UNRUN**; exact head `592500e6abad406d83f62ea6365f326c49930069` (comparator SHA-256 `14849d2b…`; runbook SHA-256 `d77c1b92…`; GO per owner/master instruction 2027-01-01; no gate result); `not_evidence_for_merge` (jsonl) |
-| #31 | OPT3 legal-move retain (allocation) | OPEN — **Phase A NOT RUN**; public head `596c72a0622824918be0dffbfe3e60b39b891cc3` (no commands run per PR body); current `9a79468` runbook execution **HELD for Phase B binary-SHA recipe/remap compatibility review** (master instruction 2027-01-01; local/unpublished, not on origin) — not execution-ready, not evidence |
+| #31 | OPT3 legal-move retain (allocation) | OPEN — **Phase A NOT RUN / execution HELD pending the binding A/B protocol**; public head `596c72a0622824918be0dffbfe3e60b39b891cc3` (no commands run per PR body). Dated 2027-01-01 ~13:15 UTC addendum (exact artifact path/provenance in the OPT3 bullet above): **e4c-review GO** for LOCAL/UNPUBLISHED draft SHA-256 `3c1212d7…` (detached worktrees + remap sufficient; no git-archive required); independent **panel-tool-review NO-GO for ADVANCE pin certification** pending same-toolchain duplicate-root A/B evidence or a fixed raw-flag harness recipe. **Pins NOT certified; recipe NOT fully execution-ready; not evidence** |
 
 *Scope note (completeness):* the table lists all open candidate/proposal PRs (verified via `gh pr list` 2027-01-01 at main `8ee3f86`); the remaining open PRs at this head are process/infrastructure/pre-registration items outside that scope, named so nothing is hidden: **#4** (UCI `go infinite` bestmove-hold fix — engine-code PR), **#9** (E6-b2 PAIR=29-only fallback under amended panel A6 — F9 records it as fallback only under the amended panel), **#12** (one-shot sealed-panel pre-registration — **LAUNCH STOPPED** pending V4 aggregate overlap + paired-SE calibration per the unmerged master drafts; V3 MUST NOT BE USED for launch; still OPEN). Merged since the last refresh and therefore no longer open: **#35** (`f77bb26424ea10a25b3f051d5a88624cf7241f22` — R1 card, docs-only proposal record, NOT admitted), **#38** (`8ee3f8699ffd57cddaf20d36ad1defac3ad3977b` — TT Upper card, docs-only proposal record, NOT admitted), plus earlier **#29** (`0c7da0d…`), **#36** (`c19ce26…` — this doc), **#37** (`2a07daf…` — tooling, production calibration UNRUN). The eighth-pass refresh rewrote branch `paper-status-update` onto main `8ee3f86` as ONE commit; the ninth pass is a NORMAL fast-forward status-only addendum on top of the eighth-pass head `a0dbd0213693b3b1a99f90597b168a62d01b4910` (PR #39).
 
