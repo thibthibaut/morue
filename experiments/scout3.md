@@ -26,7 +26,7 @@ The loss analysis points at three specific eval gaps, and this round found **dir
 
 ### CARD 1 — Safe vs unsafe check distinction in king danger (gap a)
 
-**Mechanism:** Count enemy check-giving squares split into **safe** (square not occupied by defender AND not attacked by any defender, OR attacked twice by attacker but only weakly defended) vs **unsafe** (the complement). Safe checks are worth 3–6× more than unsafe checks. (A queenless discount was also present in the source but is **deferred as duplicative** — already covered by Voraxis/RIP in scout2.md.)
+**Mechanism:** Count enemy check-giving squares split into **safe** (square not occupied by the attacker's own pieces AND not attacked by any defender, OR attacked twice by attacker but only weakly defended) vs **unsafe** (the complement). Safe checks are worth 3–6× more than unsafe checks. (A queenless discount was also present in the source but is **deferred as duplicative** — already covered by Voraxis/RIP in scout2.md.)
 
 **Source:**
 - Sirius `eval.cpp` lines 200–213 (safe/unsafe check counting) and `eval_constants.h` (weights; no-license repo, paraphrased):
@@ -49,7 +49,7 @@ The loss analysis points at three specific eval gaps, and this round found **dir
 | UNSAFE_QUEEN_CHECK | +18 | +3 |
 | QUEENLESS_ATTACK | −119 | +331 | **DEFERRED — duplicative** (queenless discount already covered by Voraxis `KING_QUEENLESS_DISCOUNT=65%` and RIP `king_safety_no_queen` in scout2.md) |
 
-Sirius safe-square definition (prose paraphrase; no-license repo, not reproduced verbatim): a check-giving square is "safe" when it is not occupied by a defending piece AND (it is not attacked by any defender OR it is attacked twice by the attacker but only weakly defended). "Weakly defended" means attacked by the enemy, defended at most once, and then only by the defender's king or queen.
+Sirius safe-square definition (prose paraphrase; no-license repo, not reproduced verbatim): a check-giving square is "safe" when it is not occupied by the attacker's own pieces (defender-occupied squares still count, allowing capture-checks) AND (it is not attacked by any defender OR it is attacked twice by the attacker but only weakly defended). "Weakly defended" means not attacked by any defender, or attacked by the defender's king but not by two or more defending pieces — king only; the source has no queen term.
 
 **Expected bucket:** middlegame (≥20 pieces, 10–19 pieces). Directly targets game 0 (`3b1r1k/5q1P/2Qp2r1/3Pp3/8/P5p1/2P4R/1K5R w - - 0 29` — black Q+R+g3 storm vs Kb1, morue −150 vs SF −837, diff +687) and game 4 (black Kb5 advanced, diff −571). Loss-analysis bucket: white-king-exposed +387 (n=5), queens-on +206 vs queenless −147.
 
