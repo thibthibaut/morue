@@ -22,6 +22,7 @@ No other branch, gene, or variant is admitted to this panel. In particular E7b, 
 ## Measurement
 
 - Data: pookie `~/data/sample_heldout.tsv` (11,694 positions), accessed only by the master agent's panel script.
+- Before scoring, compare FEN keys between `sample_dev.tsv` and `sample_heldout.tsv` and abort unless the overlap count is exactly zero; record only the count, never the overlapping rows.
 - Command per fixed binary: `~/venv/bin/python ~/static_mae_precise.py --engine <binary> --tsv ~/data/sample_heldout.tsv --jobs 4`.
 - The precise scorer is the canonical `static_mae.py` computation with only output precision changed (six decimals); the master must cross-check main-reference against `hl_measure.py mae --split heldout --worst 0` before admitting candidate results.
 - Record aggregate full MAE, all label-magnitude and piece-count buckets, Spearman rho, and sign agreement to six decimal places.
