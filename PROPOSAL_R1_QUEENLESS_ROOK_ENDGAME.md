@@ -199,9 +199,7 @@ SE(position, n=200) = 300.3/√200 = **21.2 cp**; SE(pair, 100 pairs) =
   bar), so the **joint** clearing probability at true = (72.9, 100.3) is
   **0.64 if the two metrics are independent** (0.8 × 0.8) and **up to 0.80 if
   perfectly correlated**; per-metric 80% is **necessary but not a joint
-  guarantee**. Limitation: this uses a **normal approximation**; the
-  historical in-slice error distribution is heavy-tailed (min −608 cp), so
-  real joint power may differ — treat all power figures as approximate.
+  guarantee**. Limitation: this uses a normal approximation; the historical in-slice diffs (n=74) are bounded and mildly platykurtic (excess kurtosis ≈ −1.4, range −608..+401 cp), and the planning sd=300.3 derives from only n=74 historical rows — so all power figures are planning approximations under an assumed normal sampling distribution, not verified properties; treat them as approximate.
 - **One-sided α=.05 test — reported SEPARATELY, not the KEEP rule:** critical
   observed improvement ≈ **34.9 cp** (n=200; 1.645·21.2) and ≈ **49.4 cp**
   (100 pairs; 1.645·30.0). This significance test may be reported as secondary
