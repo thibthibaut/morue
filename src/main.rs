@@ -3167,3 +3167,94 @@ mod tests {
     }
 }
 
+
+// Allocation regression check for the eval hot path. The binding
+// project philosophy requires zero dynamic allocation in eval, so a
+// counting global allocator exists in TEST BUILDS ONLY (cfg(test)):
+// production binaries keep the default system allocator. The counter
+// is thread-local, so parallel test threads cannot pollute each
+// other's counts.
+#[cfg(test)]
+mod alloc_check {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static TL_ALLOCS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct CountingAlloc;
+
+    unsafe impl GlobalAlloc for CountingAlloc {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            TL_ALLOCS.with(|c| c.set(c.get() + 1));
+            System.alloc(layout)
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            System.dealloc(ptr, layout)
+        }
+    }
+
+    #[global_allocator]
+    static GLOBAL: CountingAlloc = CountingAlloc;
+
+    fn tl_count() -> usize {
+        TL_ALLOCS.with(|c| c.get())
+    }
+
+    // Every recognizer firing plus ordinary positions, both sides to
+    // move: the eval must not allocate on any of them.
+    const EVAL_FENS: &[&str] = &[
+        "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - - 0 1", // fortress sample (fires)
+        "4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 b - - 0 1",
+        "7k/8/8/ppp5/PPPP4/8/8/K7 w - - 0 1",             // fortress gap (no fire)
+        "8/8/8/3N4/3K4/1B6/8/k7 w - - 0 1",               // KBNK wrong corner (fires)
+        "k7/8/8/3N4/3K4/1B6/8/8 w - - 0 1",               // KBNK correct corner
+        "8/8/8/3Q4/8/4K3/p7/k7 w - - 0 1",                // KQKP in box (fires)
+        "8/8/8/3Q4/8/4K3/p7/k7 b - - 0 1",
+        "7K/8/8/8/8/1Q6/p7/k7 w - - 0 1",                 // KQKP out of box
+        "8/8/8/8/8/1K6/p2Q4/k7 w - - 0 1",                // KQKP mate-in-1
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/8/8/8/8/7k/4K3/1R6 w - - 0 1",                 // KRK
+        "7k/p6p/p3K2P/P7/8/8/8/8 w - - 0 1",             // pawn endgame
+    ];
+
+    #[test]
+    fn test_eval_allocates_zero() {
+        // Warm up (any one-time lazy init) and prove the counter works.
+        let board = Board::from_fen(EVAL_FENS[0]).unwrap();
+        std::hint::black_box(BasicEval.evaluate(&board));
+        let before = tl_count();
+        let probe: Vec<u8> = vec![0u8; 16];
+        std::hint::black_box(&probe);
+        assert!(
+            tl_count() > before,
+            "counting allocator must observe a real allocation"
+        );
+
+        // Pre-build the boards OUTSIDE the measured window so the
+        // window contains only evaluate() calls (FEN parsing is not
+        // part of the eval hot path).
+        let boards: Vec<Board> = EVAL_FENS
+            .iter()
+            .map(|fen| Board::from_fen(fen).unwrap())
+            .collect();
+
+        // The measured window: only evaluate() calls, no printing.
+        TL_ALLOCS.with(|c| c.set(0));
+        let mut checksum: i64 = 0;
+        for _ in 0..4 {
+            for board in &boards {
+                checksum += BasicEval.evaluate(board) as i64;
+            }
+        }
+        std::hint::black_box(checksum);
+        assert_eq!(
+            tl_count(),
+            0,
+            "eval must not allocate (hot path, zero dynamic allocation)"
+        );
+    }
+}

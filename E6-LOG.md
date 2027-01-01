@@ -41,7 +41,11 @@ Date: 2027-01-01 (session date). Implementer: local only, no remote machine.
   (8,400 random positions × 2 seeds, 0 mismatches). All ground-truth
   numbers in this log are from the FIXED oracle; the bug's blast radius
   is quantified in §6.1.
-- **Local verification (final binary):** 158 tests pass, clippy clean,
+- **Local verification (final binary):** 159 tests pass (155 unit + 4
+  integration, including a zero-allocation eval regression test),
+  clippy clean, eval hot path allocation-free (ram_fence_blocked uses
+  fixed-capacity stack bitmaps; before fix: 176 allocations / 48 eval
+  calls, after: 0 — see §6.9),
   bench d6 vs reference identical (nodes/scores/bestmoves), UCI oracles
   identical, self-play 8W 0D 0L vs greedy, bulk evals 0 sign flips over
   3,010 positions, local MAE proxy on the canonical 46,553-position dev
@@ -160,7 +164,9 @@ advantage helpers are pinned directly:
   maximum distance in the wrong corner still evaluates positive).
 - **Fortress**: conservative fence (≥3 rams, no flood contact with
   defender pawns, kings on opposite sides) + the published sample
-  proven a draw (§6.7). Win counterexample:
+  proven a draw (§6.7). The cap itself is sign-preserving:
+  `cap_advantage`'s min/max form reduces the advantage to
+  FORTRESS_DRAW_CAP without ever crossing zero. Win counterexample:
   `test_eval_fortress_gap_not_capped` (open file → flood breaks
   through → no claim, eval stays at the hand-computed 120).
 - **Helper contracts** (`test_eval_recognizer_helper_contracts`):
@@ -182,7 +188,7 @@ advantage helpers are pinned directly:
 
 ## 4. Tests
 
-`cargo test --release`: **154 passed + 4 passed (integration), 0
+`cargo test --release`: **155 passed + 4 passed (integration), 0
 failed** (6 ignored are pre-existing slow tests).
 `cargo clippy --release --all-targets`: **0 warnings**.
 
@@ -220,6 +226,11 @@ cross-checked against the reference binary):
   gate.
 - `test_eval_recognizers_mirror_symmetry_and_turn_independence` — 7
   recognizer FENs × mirror + both side-to-move variants.
+- `alloc_check::test_eval_allocates_zero` — allocation regression
+  check: a thread-local counting global allocator exists in TEST
+  BUILDS ONLY (cfg(test)); the test proves the counter works, then
+  asserts **0 allocations** across 48 pure `evaluate()` calls covering
+  every recognizer firing (before the §8 allocation fix: 176).
 
 ## 5. Deferred / not modeled (honest list)
 
@@ -463,6 +474,59 @@ sample. `KQKP_WIN_BONUS = 0` is a one-const revert if the pookie
 screen dislikes the KQKP subset. The official screen (endgame +
 equal bucket, sealed heldout) runs later on pookie.
 
+### 6.9 Ablation study (per-recognizer quantification) and allocation fix
+
+`tools/ablation.py` builds six variants (each recognizer block
+disabled in turn; src/eval.rs restored from git after every build) and
+measures each on the canonical 46,553-position dev set (public dev TSV
+only — no sealed heldout access). Reference scores cached once;
+`none` variant reproduces the reference exactly (sanity).
+
+| variant | fires | sign flips | FULL MAE (delta) | equal (delta) | endgame (delta) | decisive (delta) |
+|---|---|---|---|---|---|---|
+| none | 0 | 0 | 138.6132 (+0.0000) | 107.3045 (+0.0000) | 158.4295 (+0.0000) | 403.6245 (+0.0000) |
+| kqkp only | 5 | 0 | 138.6186 (**+0.0054**) | 107.3109 (+0.0064) | 158.4506 (**+0.0211**) | 403.6245 (+0.0000) |
+| kbnk only | 13 | 0 | 138.5117 (−0.1015) | 107.2539 (−0.0505) | 158.0304 (−0.3991) | 403.5713 (−0.0532) |
+| fortress only | 6 | 0 | 138.6025 (−0.0107) | 107.2917 (−0.0128) | 158.4202 (−0.0093) | 403.6245 (+0.0000) |
+| **kbnk+fortress** | 19 | 0 | **138.5010 (−0.1122)** | **107.2411 (−0.0633)** | **158.0211 (−0.4084)** | 403.5713 (−0.0532) |
+| all three (PR #6) | 24 | 0 | 138.5064 (−0.1069) | 107.2476 (−0.0569) | 158.0422 (−0.3873) | 403.5713 (−0.0532) |
+
+Per-recognizer MAE-delta sums vs label: KQKP +250 cp (5 fires, all
+defender-to-move win_any-not-win_both), KBNK −4,727 cp (13 fires, all
+helped), fortress −498 cp (6 fires, 5 helped / 1 hurt +59).
+**Smallest core preserving the measured gain: KBNK + fortress** — it
+exceeds the all-three gain on every bucket (−0.1122 vs −0.1069 FULL;
+−0.4084 vs −0.3873 endgame) because the KQKP bonus is locally
+MAE-negative; KBNK alone captures ~90% of the FULL gain. The lean
+review package (separate branch/PR) ships KBNK + fortress only; the
+KQKP bonus and its oracle evidence remain in this PR for comparison.
+
+Win-flip counterexamples re-verified per variant (eval mine vs ref):
+KQKP mate-in-1 `8/8/8/8/8/1K6/p2Q4/k7 w` = 804 with the bonus active
+(754 without; search finds Qxa2#); KQKP oracle-draw pin
+`7K/8/8/8/8/1Q6/p7/k7 w` = 755 in every variant (never fires); KBNK
+wrong-corner `8/8/8/3N4/3K4/1B6/8/k7 w` = 85 with KBNK active (685
+without; still positive); KBNK correct corner = 672 in every variant;
+fortress sample = 0 with fortress active (265 without); fortress gap
+`7k/8/8/ppp5/PPPP4/8/8/K7 w` = 120 in every variant (never fires).
+
+**Allocation fix (master diff review):** `ram_fence_blocked` allocated
+four `Vec<i32>`s (adv_pawns, def_pawns, fence + 4 clones in the
+extension loop, flood stack) inside the eval hot path, violating the
+binding zero-dynamic-allocation philosophy. Rewritten with fixed
+capacity stack storage: `[bool; 64]` bitmaps for pawn sets and fence
+(no capacity overflow even on illegal FEN input) and a `[i32; 64]`
+bounded flood stack (a square is pushed at most once, so depth ≤ 64).
+Evidence: the new `alloc_check::test_eval_allocates_zero` measured
+**176 allocations / 48 evaluate() calls before the fix, 0 after**;
+behavior preservation proven by **0 score diffs** on all 46,553 dev +
+3,010 bulk positions pre-vs-post fix, bench d6 nodes identical to
+reference, full test suite + clippy clean. Comment corrected: the
+file banner previously claimed every recognizer "can never zero, cap
+or sign-flip" — wrong for the fortress cap; now states per-recognizer
+guarantees accurately (KQKP additive-only, KBNK never-zero, fortress
+cap sign-preserving via min/max).
+
 ## 7. Gene value trials
 
 Pinned-FEN evals (`tools`-side batch, format
@@ -508,6 +572,11 @@ fortress_sample fortress_gap`):
 - The full clock-less retrograde of the fortress sample is
   intractable (promotion lines); replaced by the machine-verified hand
   proof (§6.7).
+- Master diff review found `ram_fence_blocked` allocating Vecs in the
+  eval hot path (binding philosophy: zero dynamic allocation there).
+  Fixed with stack bitmaps + bounded stack; before/after allocation
+  counts 176 → 0 per 48 evals, behavior preservation proven by 0 score
+  diffs on 49,563 positions (§6.9).
 - Machine heavily loaded by sibling subagents; nps noisy (flagged
   only); fixed-depth nodes/scores deterministic and trusted.
 

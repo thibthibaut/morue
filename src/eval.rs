@@ -246,10 +246,13 @@ const KING_TABLE_ENDGAME: [i32; 64] = [
 // "Fortress"; en.wikipedia.org "Queen versus pawn endgame").
 //
 // WIN-FLIP PROTECTION (the E5-b OCB lesson) is the critical guard.
-// Every recognizer here is additive or scale-only on the side it
-// favors and can never zero, cap or sign-flip a score (see E6-LOG.md
-// for the exhaustive oracle evidence that the pre-registered KQKP
-// draw-cap gene is unsafe and was rejected).
+// No recognizer here can flip the sign of a score: the KQKP bonus is
+// additive-only (it never zeroes or caps), the KBNK scale never
+// reaches zero, and the fortress recognizer caps the advantaged side
+// at FORTRESS_DRAW_CAP through cap_advantage's sign-preserving
+// min/max form (it reduces the advantage to the cap, never past
+// zero). See E6-LOG.md for the exhaustive oracle evidence that the
+// pre-registered KQKP draw-cap gene is unsafe and was rejected.
 // ---------------------------------------------------------------------------
 
 // Index of a color in the census arrays (White = 0, Black = 1).
@@ -539,7 +542,7 @@ pub(crate) fn kbnk_corner_distance(board: &Board, counts: &[[u8; 6]; 2]) -> Opti
 // (rammed) pawns plus the defender's pawn attacks divides the board
 // into two disconnected regions; if the advancing king's flood from
 // its base rank cannot reach above the fence, the material advantage
-// cannot win and the score must be scaled toward draw. Published
+// cannot win and the score must be capped toward draw. Published
 // cheap precondition: at least three rams. Published sample position
 // (pinned in the tests): 4k3/8/3pPp2/1p1P1P1p/1P5P/5P2/3K4/8 w - -.
 //
@@ -601,16 +604,21 @@ pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
             Color::Black => sq ^ 56,
         }
     };
-    let mut adv_pawns: Vec<i32> = Vec::new();
-    let mut def_pawns: Vec<i32> = Vec::new();
+    // Fixed-capacity stack storage only: the eval hot path must not
+    // allocate (binding project philosophy; regression-checked by
+    // alloc_check::test_eval_allocates_zero). Bitmaps are used instead
+    // of Vecs so that even illegal FEN input cannot overflow a
+    // fixed-length list.
+    let mut adv_pawns = [false; 64];
+    let mut def_pawns = [false; 64];
     let mut adv_king: Option<i32> = None;
     let mut def_king: Option<i32> = None;
     for (square, piece) in board.pieces.iter().enumerate() {
         let Some(p) = piece else { continue };
         let sq = mirror(square as i32);
         match (p.color == adv, p.kind) {
-            (true, Kind::Pawn) => adv_pawns.push(sq),
-            (false, Kind::Pawn) => def_pawns.push(sq),
+            (true, Kind::Pawn) => adv_pawns[sq as usize] = true,
+            (false, Kind::Pawn) => def_pawns[sq as usize] = true,
             (true, Kind::King) => adv_king = Some(sq),
             (false, Kind::King) => def_king = Some(sq),
             _ => return false, // gate checked by the caller; be safe
@@ -619,38 +627,52 @@ pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
     let (Some(adv_king), Some(def_king)) = (adv_king, def_king) else {
         return false;
     };
-    if adv_pawns.is_empty() || def_pawns.is_empty() {
+    if !adv_pawns.iter().any(|&p| p) || !def_pawns.iter().any(|&p| p) {
         return false;
     }
 
     // Rams: advancing pawns with a defender pawn directly in front
-    let mut fence: Vec<i32> = adv_pawns
-        .iter()
-        .copied()
-        .filter(|&p| def_pawns.contains(&(p + 8)))
-        .collect();
-    if fence.len() < RAM_FENCE_MIN_RAMS {
+    let mut fence = [false; 64];
+    let mut rams = 0usize;
+    for sq in 0..64i32 {
+        if adv_pawns[sq as usize] && sq + 8 < 64 && def_pawns[(sq + 8) as usize] {
+            fence[sq as usize] = true;
+            rams += 1;
+        }
+    }
+    if rams < RAM_FENCE_MIN_RAMS {
         return false;
     }
     // Extend the fence through advancing pawns blocked by their own
-    // rams (published: four successive extensions)
+    // rams (published: four successive extensions). Each round reads
+    // the previous round's fence, so additions do not cascade within
+    // a round (same as the published construction).
     for _ in 0..4 {
-        let mut grown = fence.clone();
-        for &p in &adv_pawns {
-            if fence.contains(&(p + 8)) && !grown.contains(&p) {
-                grown.push(p);
+        let mut grown = fence;
+        for sq in 0..64i32 {
+            if adv_pawns[sq as usize]
+                && sq + 8 < 64
+                && fence[(sq + 8) as usize]
+                && !grown[sq as usize]
+            {
+                grown[sq as usize] = true;
             }
         }
         fence = grown;
     }
     // Add the squares the defender's pawns attack (in the mirrored
     // view they attack toward decreasing ranks)
-    for &p in &def_pawns {
+    for sq in 0..64i32 {
+        if !def_pawns[sq as usize] {
+            continue;
+        }
         for df in [-1, 1] {
-            let target = p - 8 + df;
-            if (0..64).contains(&target) && (target % 8 - p % 8).abs() == 1 && !fence.contains(&target)
+            let target = sq - 8 + df;
+            if (0..64).contains(&target)
+                && (target % 8 - sq % 8).abs() == 1
+                && !fence[target as usize]
             {
-                fence.push(target);
+                fence[target as usize] = true;
             }
         }
     }
@@ -658,18 +680,34 @@ pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
     // Flood fill from the advancing side's base rank and everything
     // below the lowest fence square, over the 8-neighborhood, stopping
     // at fence squares (array-board BFS; the published bitboard code
-    // does the same fill)
-    let min_fence = fence.iter().copied().min().unwrap_or(63);
-    let max_fence = fence.iter().copied().max().unwrap_or(0);
-    let mut flood = [false; 64];
-    let mut stack: Vec<i32> = Vec::new();
-    for sq in 0..64 {
-        if (sq / 8 == 0 || sq < min_fence) && !fence.contains(&sq) {
-            flood[sq as usize] = true;
-            stack.push(sq);
+    // does the same fill). Bounded stack: a square is pushed at most
+    // once (flood is set at push time), so the depth never exceeds 64.
+    let mut min_fence = 63i32;
+    let mut max_fence = 0i32;
+    for (sq, &is_fence) in fence.iter().enumerate() {
+        if is_fence {
+            let sq = sq as i32;
+            if sq < min_fence {
+                min_fence = sq;
+            }
+            if sq > max_fence {
+                max_fence = sq;
+            }
         }
     }
-    while let Some(sq) = stack.pop() {
+    let mut flood = [false; 64];
+    let mut stack = [0i32; 64];
+    let mut sp = 0usize;
+    for sq in 0..64i32 {
+        if (sq / 8 == 0 || sq < min_fence) && !fence[sq as usize] {
+            flood[sq as usize] = true;
+            stack[sp] = sq;
+            sp += 1;
+        }
+    }
+    while sp > 0 {
+        sp -= 1;
+        let sq = stack[sp];
         let file = sq % 8;
         let rank = sq / 8;
         for dr in -1..=1 {
@@ -683,11 +721,12 @@ pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
                     continue;
                 }
                 let target = r * 8 + f;
-                if flood[target as usize] || fence.contains(&target) {
+                if flood[target as usize] || fence[target as usize] {
                     continue;
                 }
                 flood[target as usize] = true;
-                stack.push(target);
+                stack[sp] = target;
+                sp += 1;
             }
         }
     }
@@ -699,7 +738,7 @@ pub(crate) fn ram_fence_blocked(board: &Board, adv: Color) -> bool {
     }
     // Conservative guard replacing the published "drowning"
     // refinement: the flood may not reach any defender pawn
-    if def_pawns.iter().any(|&p| flood[p as usize]) {
+    if (0..64i32).any(|sq| def_pawns[sq as usize] && flood[sq as usize]) {
         return false;
     }
     // The kings must sit on opposite sides of the fence: the
