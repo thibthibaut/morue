@@ -78,3 +78,8 @@ E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth5_bookexits,49.0,depth5-fastg
 E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth5_endgame,50.5,depth5-fastgate-n104,clean-local,main scored 49.5; E2C 50.5; neutral
 E2-c-revival,e2-c-revival,2027-01-01,fastgate_depth7_endgame,51.4,depth7-fastgate-n104,clean-local,main scored 48.6; E2C 51.4 (+2.9pp, p~0.56); directionally positive
 E2-c-revival,e2-c-revival,2027-01-01,search_mae_200ms,101.2,tc200-se2000,clean,guard PASS: rho 0.454 vs 0.450, sign 0.868 vs 0.861, MAE identical
+E6-b-texel,e6-b,2027-01-01,static_mae_dev_local,135.04,static-v1-subsample-tuned,clean-local,V2b: PST_SCALE 100->50, BISHOP_PAIR 40->29, material unchanged; full dev -2.58%, equal -4.95%, endgame -1.04%, decisive +1.55% (within guard); heldout-local -2.72%; PENDING pookie full-dev + sealed heldout screen
+E5-a2,e5-a2,2027-01-01,static_mae_dev,pending,static-v1,-,gene A minus unstoppable + halved rank table; pushed 7c98d11; screen queued (part6)
+E5-a3,e5-a3,2027-01-01,static_mae_dev,pending,static-v1,-,minimal deviation: tapered H2 table only; pushed f1eedcf; screen queued (part6)
+E5-b2,e5-b2,2027-01-01,static_mae_dev,pending,static-v1,-,OCB scale 32->50; pushed 3b6f533; screen queued (part6)
+E5-b3,e5-b3,2027-01-01,static_mae_dev,pending,static-v1,-,ablation: zeroing signatures only; pushed f3036f1; screen queued (part6)
