@@ -1340,6 +1340,89 @@ mod tests {
     }
 
     #[test]
+    fn test_eval_blocked_passer() {
+        // Blocked/blockaded passed-pawn penalty (E7b-T1): flat −20 cp
+        // per passer whose stop square is occupied by any piece or
+        // attacked by an enemy piece. Passer = no enemy pawn ahead on
+        // same/adjacent files and no own pawn ahead on the same file.
+        // All values cross-checked against the release binary's
+        // --eval mode; the pre-term reference binary's scores are
+        // noted so each delta is visible.
+        //
+        // Passer e5 with the stop square e6 occupied by an enemy rook:
+        // ref −375 (Pe5 125, re6 −500, kings cancel) → −395.
+        let board = Board::from_fen("4k3/8/4r3/4P3/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -395, "stop square occupied by enemy piece");
+
+        // Passer e5 with an EMPTY stop square e6 attacked by a black
+        // knight g7: ref −175 (Pe5 125, Ng7 −300) → −195.
+        let board = Board::from_fen("4k3/6n1/8/4P3/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), -195, "stop square enemy-controlled");
+
+        // Control: a FREE passer (stop square empty and unattacked,
+        // black king far away) earns no penalty: ref 125 unchanged.
+        let board = Board::from_fen("k7/8/8/4P3/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 125, "free passer unpenalized");
+
+        // The stop square occupied by an OWN piece also blockades
+        // (rook in front of its own passer): ref 625 → 605.
+        let board = Board::from_fen("4k3/8/4R3/4P3/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 605, "own piece on the stop square");
+
+        // Back-twin exclusion: doubled pawns e2+e3 — the e2 pawn has
+        // an own pawn ahead on its file (never passed) and the e3
+        // passer's stop square e4 is free: ref 180 unchanged.
+        let board = Board::from_fen("4k3/8/8/8/8/4P3/4P3/4K3 w - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 180, "doubled back twin not a passer");
+
+        // The color mirror of the first case (black passer e4 with
+        // the stop square e3 occupied by a white rook) negates: +395.
+        let board = Board::from_fen("4k3/8/8/8/4p3/4R3/8/4K3 b - - 0 1").unwrap();
+        assert_eq!(BasicEval.evaluate(&board), 395, "black blockaded passer mirror");
+
+        // Turn independence: the eval ignores the side to move.
+        for turn in ["w", "b"] {
+            let fen = format!("4k3/8/4r3/4P3/8/8/8/4K3 {turn} - - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), -395, "turn independence for {fen}");
+        }
+
+        // Win-flip counterexample: a clear win stays a clear win. The
+        // penalty is a flat −20 per blockaded passer, so it can never
+        // flip a decisive score; here a +520 (ref) win with a
+        // blockaded passer stays +500.
+        let board = Board::from_fen("4k3/8/4r3/4P3/8/8/8/3QK3 w - - 0 1").unwrap();
+        let score = BasicEval.evaluate(&board);
+        assert_eq!(score, 500, "blockaded passer inside a clear win");
+        assert!(score >= 500, "blocked-passer penalty must not flip a clear win");
+    }
+
+    #[test]
+    fn test_eval_blocked_passer_mirror_symmetry() {
+        // Color-mirrored positions must negate exactly (E7b-T1): the
+        // passer, its stop square and the blockading piece swap
+        // colors together.
+        let fens = [
+            "4k3/8/4r3/4P3/8/8/8/4K3 w - - 0 1",
+            "4k3/6n1/8/4P3/8/8/8/4K3 w - - 0 1",
+            "k7/8/8/4P3/8/8/8/4K3 w - - 0 1",
+            "4k3/8/4R3/4P3/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/4P3/4P3/4K3 w - - 0 1",
+            // Both sides with blockaded passers
+            "4k3/4r3/4P3/8/8/4p3/4R3/4K3 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "blocked-passer mirror symmetry failed for {fen}"
+            );
+        }
+    }
+
+    #[test]
     fn test_eval_king_endgame_rewards_centralization() {
         // Bare kings (phase 0): the endgame table applies exactly, and
         // a centralized king must outscore a cornered one. K d4 reads

@@ -3,7 +3,7 @@
 // a neural evaluation later. Scores are in centipawns from White's
 // perspective: positive is good for White, negative is good for Black.
 
-use crate::board::{Board, Color, Kind};
+use crate::board::{Board, Color, Kind, Piece};
 
 // Evaluate a position in centipawns from White's perspective.
 // The search works from the side-to-move perspective (negamax), so it
@@ -38,8 +38,170 @@ impl Evaluate for BasicEval {
                 }
             }
         }
-        score + bishop_pair_bonus(white_bishops, black_bishops)
+        score + bishop_pair_bonus(white_bishops, black_bishops) + blocked_passer_penalty(board)
     }
+}
+
+// Blocked/blockaded passed-pawn penalty (experiment E7b-T1, see
+// E7b-LOG.md): a passed pawn whose stop square (directly ahead) is
+// occupied by any piece or attacked by an enemy piece is blockaded —
+// in the endgame it can be worse than useless, blocking the own king.
+// Flat −BLOCKED_PASSER_PENALTY cp per blockaded passer, both phases
+// (conservative against rusty-rival's −54 and Voraxis' tuned eg table
+// reaching −26; scout2 idea #3). Passer definition (minimal local):
+// no enemy pawn on the same or adjacent files on any rank ahead, and
+// no own pawn ahead on the same file (the back twin of a doubled pair
+// is never passed). Pawns on their promotion rank (illegal FENs) are
+// skipped. For a true passer no enemy PAWN can attack the stop square
+// (it would sit ahead on an adjacent file), so the control check
+// effectively means enemy pieces and the enemy king.
+const BLOCKED_PASSER_PENALTY: i32 = 20;
+
+// The White-perspective blocked-passer penalty of a position.
+fn blocked_passer_penalty(board: &Board) -> i32 {
+    let mut score = 0;
+    for (square, piece) in board.pieces.iter().enumerate() {
+        if let Some(p) = piece {
+            if p.kind != Kind::Pawn {
+                continue;
+            }
+            let square = square as i32;
+            let file = square % 8;
+            let rank = square / 8;
+            let step: i32 = if p.color == Color::White { 1 } else { -1 };
+            let stop_rank = rank + step;
+            if !(0..8).contains(&stop_rank) {
+                continue; // promotion-rank pawn (illegal FEN): no stop square
+            }
+            let stop = stop_rank * 8 + file;
+            // Passer check: walk the ranks ahead on the same and
+            // adjacent files.
+            let mut passed = true;
+            let mut r = stop_rank;
+            while (0..8).contains(&r) && passed {
+                for df in [-1, 0, 1] {
+                    let f = file + df;
+                    if !(0..8).contains(&f) {
+                        continue;
+                    }
+                    if let Some(q) = board.pieces[(r * 8 + f) as usize] {
+                        if q.kind == Kind::Pawn && (q.color != p.color || df == 0) {
+                            passed = false;
+                            break;
+                        }
+                    }
+                }
+                r += step;
+            }
+            if !passed {
+                continue;
+            }
+            // Blockade check: stop square occupied or enemy-controlled.
+            let occupied = board.pieces[stop as usize].is_some();
+            let controlled = square_attacked_by(board, stop, p.color.opposite());
+            if occupied || controlled {
+                score += match p.color {
+                    Color::White => -BLOCKED_PASSER_PENALTY,
+                    Color::Black => BLOCKED_PASSER_PENALTY,
+                };
+            }
+        }
+    }
+    score
+}
+
+// Allocation-free attack check (the eval must not allocate; the
+// board's attackers_to builds a Vec). Returns true if any piece of
+// `by_color` attacks `square`, pseudo-legally (pins ignored) — the
+// same convention the board's is_square_attacked uses for check
+// detection. square must be a valid board square (0..64).
+fn square_attacked_by(board: &Board, square: i32, by_color: Color) -> bool {
+    let file = square % 8;
+    let rank = square / 8;
+    let at = |f: i32, r: i32| -> Option<Piece> {
+        if (0..8).contains(&f) && (0..8).contains(&r) {
+            board.pieces[(r * 8 + f) as usize]
+        } else {
+            None
+        }
+    };
+    // Pawns: a by_color pawn attacks `square` from one rank behind it
+    // (from by_color's perspective).
+    let pawn_rank = if by_color == Color::White {
+        rank - 1
+    } else {
+        rank + 1
+    };
+    for df in [-1, 1] {
+        if let Some(p) = at(file + df, pawn_rank) {
+            if p.color == by_color && p.kind == Kind::Pawn {
+                return true;
+            }
+        }
+    }
+    // Knights.
+    for (df, dr) in [
+        (1, 2),
+        (2, 1),
+        (2, -1),
+        (1, -2),
+        (-1, -2),
+        (-2, -1),
+        (-2, 1),
+        (-1, 2),
+    ] {
+        if let Some(p) = at(file + df, rank + dr) {
+            if p.color == by_color && p.kind == Kind::Knight {
+                return true;
+            }
+        }
+    }
+    // King.
+    for df in -1..=1 {
+        for dr in -1..=1 {
+            if df == 0 && dr == 0 {
+                continue;
+            }
+            if let Some(p) = at(file + df, rank + dr) {
+                if p.color == by_color && p.kind == Kind::King {
+                    return true;
+                }
+            }
+        }
+    }
+    // Sliders: walk each ray; the first piece met decides.
+    for (df, dr) in [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ] {
+        let diagonal = df != 0 && dr != 0;
+        let mut f = file + df;
+        let mut r = rank + dr;
+        while (0..8).contains(&f) && (0..8).contains(&r) {
+            if let Some(p) = at(f, r) {
+                if p.color == by_color {
+                    let slider = if diagonal {
+                        matches!(p.kind, Kind::Bishop | Kind::Queen)
+                    } else {
+                        matches!(p.kind, Kind::Rook | Kind::Queen)
+                    };
+                    if slider {
+                        return true;
+                    }
+                }
+                break;
+            }
+            f += df;
+            r += dr;
+        }
+    }
+    false
 }
 
 // Flat bonus for holding two or more bishops, in centipawns. The check
