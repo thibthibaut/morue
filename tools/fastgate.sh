@@ -25,6 +25,9 @@ fail() {
 sha256() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi
 }
+sha256_str() {
+  if command -v shasum >/dev/null 2>&1; then printf '%s' "$1" | shasum -a 256 | awk '{print $1}'; else printf '%s' "$1" | sha256sum | awk '{print $1}'; fi
+}
 host_gate() {
   label=$1
   load=$(uptime | sed -E 's/.*load averages?: ([0-9.]+).*/\1/') || return 1
@@ -47,23 +50,38 @@ D=$((10#$D)); GPF=$((10#$GPF))
 test -n "${FASTGATE_TOKEN:-}" || fail "FASTGATE_TOKEN is required"
 test -f "$A" -a -f "$B" -a -s "$FENS" || fail "engines must be files and FEN file must be nonempty"
 MATCH=$ROOT/tools/match.py
-PYTHON_CMD=${FASTGATE_PYTHON:-$HOME/.local/bin/uv run --with python-chess python}
+# uv is discovered on PATH first for portability; the historical hard-coded
+# location stays as fallback. FASTGATE_PYTHON/PY_RUNNER are split on whitespace
+# (read -a below): paths containing spaces are unsupported and fail closed via
+# the child/validator exit status.
+UV_BIN=$(command -v uv || true)
+PYTHON_CMD=${FASTGATE_PYTHON:-${UV_BIN:-$HOME/.local/bin/uv} run --with python-chess python}
 RUNNER=${PY_RUNNER:-$PYTHON_CMD}
 MAX_PLIES=${MAX_PLIES:-250}
 case "$MAX_PLIES" in ''|*[!0-9]*) fail "MAX_PLIES must be a positive integer";; esac
 test "$MAX_PLIES" -gt 0 || fail "MAX_PLIES must be a positive integer"
 MAX_PLIES=$((10#$MAX_PLIES))
-printf 'utc=%s\ntoken=%s\nargv=' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$FASTGATE_TOKEN" > "$REPORT"
+# Evidence must never contain the raw gate token: record only a fingerprint.
+TOKEN_FP=$(sha256_str "$FASTGATE_TOKEN") || fail "cannot fingerprint FASTGATE_TOKEN"
+printf 'utc=%s\ntoken=REDACTED\ntoken_sha256=%s\nargv=' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$TOKEN_FP" > "$REPORT"
 printf '%s ' "$@" >> "$REPORT"
 printf '\nevidence=%s\n' "$EVID" >> "$REPORT"
 if ! mkdir "$LOCK" 2>/dev/null; then fail "exclusive lock exists: $LOCK"; fi
 LOCKED=1
+SOURCE_HEAD=$(git -C "$ROOT" rev-parse HEAD) || fail "git rev-parse HEAD failed; cannot record provenance"
+SOURCE_STATUS=$(git -C "$ROOT" status --porcelain) || fail "git status failed; cannot prove a clean worktree"
 {
-  printf 'source_head='; git -C "$ROOT" rev-parse HEAD
-  printf 'source_status_begin\n'; git -C "$ROOT" status --porcelain; printf 'source_status_end\n'
-  sha256 "$A"; sha256 "$B"; sha256 "$FENS"; sha256 "$MATCH"; sha256 "$ROOT/tools/fastgate.sh"
+  printf 'source_head=%s\n' "$SOURCE_HEAD"
+  printf 'source_status_begin\n'
+  test -z "$SOURCE_STATUS" || printf '%s\n' "$SOURCE_STATUS"
+  printf 'source_status_end\n'
+  sha256 "$A" || fail "cannot hash engine A"
+  sha256 "$B" || fail "cannot hash engine B"
+  sha256 "$FENS" || fail "cannot hash FEN file"
+  sha256 "$MATCH" || fail "cannot hash match.py"
+  sha256 "$ROOT/tools/fastgate.sh" || fail "cannot hash fastgate.sh"
 } >> "$REPORT"
-test -z "$(git -C "$ROOT" status --porcelain)" || fail "source worktree must be clean"
+test -z "$SOURCE_STATUS" || fail "source worktree must be clean"
 host_gate before || fail "pre-run load/no-job gate failed; see $EVID"
 TOTAL=$(awk 'NF { n++ } END { print n + 0 }' "$FENS")
 test "$TOTAL" -gt 0 || fail "FEN file has no nonempty rows"
@@ -98,7 +116,7 @@ def fail(msg):
 if err:
     fail("stderr is not empty: " + err.strip())
 lines = out.splitlines()
-game_re = re.compile(r"^game (\d+)/(\d+): engine as (white|black): (win|draw|loss|error) \(.*\), (\d+) plies \(start fen (\d+)\)$")
+game_re = re.compile(r"^game (\d+)/(\d+): engine as (white|black): (win|draw|loss|error) \((.*)\), (\d+) plies \(start fen (\d+)\)$")
 sum_re = re.compile(r"^engine vs engine over (\d+) games \(depth (\d+)\): (\d+)W (\d+)D (\d+)L (\d+)E$")
 score_re = re.compile(r"^score: ([0-9.]+)/(\d+) = ([0-9.]+)%  \(as white: (\{.*\}), as black: (\{.*\})\)$")
 games, summaries, scores = [], [], []
@@ -117,12 +135,14 @@ by_color = {c: dict(counts) for c in ("white", "black")}
 for i, line in enumerate(games, 1):
     m = game_re.match(line)
     if not m: fail("unparseable game line: " + repr(line))
-    idx, total, color, result, plies, fen = m.groups()
+    idx, total, color, result, detail, plies, fen = m.groups()
     if (int(idx), int(total)) != (i, expected): fail(f"game index/total mismatch at {i}")
     if int(fen) != (i - 1) // gpf + 1: fail(f"FEN coverage mismatch at game {i}")
     want_color = "white" if (i - 1) % 2 == 0 else "black"
     if color != want_color: fail(f"color mismatch at game {i}: {color} != {want_color}")
     if result == "error": fail(f"error game at {i}")
+    if detail.startswith("engine fault:"):
+        fail(f"engine-fault game at {i} must not be scored as {result}")
     counts[result] += 1
     by_color[color][result] += 1
 sm = sum_re.match(summaries[0])
