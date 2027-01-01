@@ -392,13 +392,15 @@ Pre-committed before any run on the fresh 232,000-position holdout:
   unchanged (`eval.rs` 3d31d129…, `main.rs` 1128b155…): the diff is
   exactly the reviewed occupied-only change — no `square_attacked_by`,
   no enemy-control check in code, no T2/T3 code.
-- Hashes now: T1-start code `07f6229` (DO-NOT-SCREEN), checklist
-  `35ec6cf`, T1-retry2 code head `86dddd8`, previous docs addendum
-  `63fe476`; this revision's docs/suite commit is the branch head on
-  top of `86dddd8`. Base: `origin/main` @ `e50bf80`.
-- Earlier hashes (superseded by rebases, kept for audit):
+- Pinned refs (stable across docs-only revisions): T1-start code
+  `07f6229` (DO-NOT-SCREEN), checklist `35ec6cf`, T1-retry2 code head
+  `86dddd8`; base `origin/main` @ `e50bf80`. Docs/suite revision
+  commits sit on top of the code head — exact hashes in `git log`
+  (this log deliberately pins only the code head and base ref).
+- Earlier hashes (superseded by rebases/amends, kept for audit):
   T1-start `36265e2`, checklist `6c90494`, T1-retry2 `fa52243`,
-  docs `7c6a720`, base `fdde0c3`; pre-first-rebase head `30dca2a`.
+  docs `7c6a720`/`63fe476`/`3eb4a56`, base `fdde0c3`; pre-first-rebase
+  head `30dca2a`.
 
 ### R5 — PRE-REGISTERED evidence-hygiene rerun (ONE shot; NOT RUN — no token)
 
@@ -416,26 +418,68 @@ Exactly one rerun, pre-registered here before any run:
 - purpose: evidence hygiene only — to replace aggregate-only prints
   with a raw log. One shot; results are recorded whatever they show.
 
-## G1 public suite — construction record (added in this revision)
+## G1 public suite — construction record (updated in review round 2)
 
-Status: suite constructed, verified, and committed; **G1 itself NOT RUN**
-(requires a new master CPU token). No engine, build, screen, or sampling
-was executed for this record — text/file processing only.
+Status: suite constructed, validated, verified, and committed; **G1 itself
+NOT RUN** (requires a new master CPU token). No engine, build, screen, or
+sampling was executed for this record — text/file processing and synthetic
+fake-UCI tests only.
 
-### Suite artifact
+### Review round 2 findings and fixes (honest log)
+- **Driver bug (found in review)**: `g1_run_d6.py` `__init__` called
+  `_read_until` without the required `timeout_s` argument and crashed at
+  startup; info/bestmove parsing was positional and could write rows with
+  missing/malformed fields without a failing exit. Fixed: explicit
+  timeouts at every call site, token-based parsing of
+  depth/score/nodes/bestmove, suite-line shape validation before engine
+  start, explicit pipe cleanup, and any missing/malformed result, EOF,
+  timeout, or process error now exits NONZERO immediately without writing
+  a row.
+- **Rejected 484-row draft**: the first suite draft (previous revision's
+  `experiments/e7b/g1_public_suite.fens`, sha256 `f7daa90b4073645725742bae8ceea57c5fb29af3bad48570c32b46f7a13451a1`,
+  484 lines / 242 pairs) contained **80 invalid rows** per independent
+  python-chess 1.11.2 validation: 6 malformed-syntax
+  rows (rank-width-invalid board parts the loose pre-filter regex matched,
+  e.g. `7/8/8/8/8/8/8/8`) and 74 well-formed-but-illegal rows (adjacent
+  kings, impossible en-passant, etc. — intentional parser-test positions
+  from src tests). All 80 are preserved in
+  `experiments/e7b/g1_suite_rejected_rows.fens` (sha256 `d3dedabe9d559225b22f3826dee88bd0ba1857e97a419c8a76a07f86a0308b73`).
+- **Synthetic fake-UCI tests added and run**
+  (`experiments/e7b/test_g1_tooling.py`): 27 tests, 26 pass + 1
+  environment-dependent skip, under both `uv run --with python-chess
+  python3` and plain `python3`. Fake-engine modes cover ok/cp, mate,
+  missing info, malformed depth, missing nodes, malformed bestmove,
+  engine crash, stdout EOF, timeout, startup crash, malformed suite line,
+  and bad engine path; plus parser unit tests and generator
+  normalization/reversal/validation tests. All fake engines and
+  temporaries are cleaned up (0 lingering processes verified).
+
+### Suite artifact (validated)
 - Path: `experiments/e7b/g1_public_suite.fens`
-- Lines: **484** = 242 colors-reversed adjacent pairs (every line's
-  color-reverse is present and adjacent — verified: 0 duplicate lines,
-  0 missing reverses, 242/242 adjacent pairs)
-- SHA-256: `f7daa90b4073645725742bae8ceea57c5fb29af3bad48570c32b46f7a13451a1`
+- Lines: **404** = **202 colors-reversed adjacent pairs**
+  (verified: 0 duplicate lines, 0 missing reverses,
+  202/202 adjacent pairs, 0 invalid rows on
+  independent re-check)
+- SHA-256: `0b6ca2eda1434ae802c23ac45e5ef29774ae167f21418edb24906eb0127ff28b`
+- Validation: pair-wise `chess.Board(fen).is_valid()` filter keeping only
+  adjacent pairs where BOTH lines are valid — **python-chess
+  1.11.2** (suite-tooling dependency only, via
+  `uv run --with python-chess`; the engine remains zero-dependency).
+  242 draft pairs -> 202 kept /
+  40 dropped (80 rows; legality is
+  mirror-invariant so pairs drop whole).
 - Format: one canonical 6-field FEN per line (`board turn castling ep 0 1`);
-  each base line is immediately followed by its color-reversed line.
-- Generator: `experiments/e7b/make_g1_public_suite.py` (stdlib-only,
-  deterministic — a second run produced byte-identical output).
+  each base line immediately followed by its color-reversed line.
+- Generator: `experiments/e7b/make_g1_public_suite.py` (stdlib-only apart
+  from the optional validation import; deterministic — a re-run produced
+  byte-identical output).
 - Exact reproduction (pinned source ref `origin/main` @ `e50bf80`):
 
   git archive origin/main | tar -x -C /tmp/g1_main_tree
-  python3 experiments/e7b/make_g1_public_suite.py --tree /tmp/g1_main_tree \
+  ~/.local/bin/uv run --with python-chess python3 \
+      experiments/e7b/make_g1_public_suite.py --tree /tmp/g1_main_tree \
+      --validate-pairs \
+      --rejected-out experiments/e7b/g1_suite_rejected_rows.fens \
       --out experiments/e7b/g1_public_suite.fens
 
 ### Normalization and reversal rules
@@ -445,27 +489,31 @@ was executed for this record — text/file processing only.
 - Color reversal replicates the repo's `mirror_fen` (src/main.rs): ranks
   reversed + piece case swapped, side to move swapped, castling case
   swapped and re-canonicalized, en-passant rank r -> 9-r.
-- Dedup by normalized key; final lines deduped by key (250 unique source
-  keys -> 484 lines; 8 keys were color-reverses of other keys).
+- Dedup by normalized key; final lines deduped by key. The pre-filter
+  regex is deliberately loose about rank widths; the python-chess
+  validation is the authoritative syntax+legality gate (it rejected the
+  6 malformed rows above).
 
 ### Source-scope decision (disclosed ambiguity)
 The >=300-line bar is unachievable from the established collection files
-alone (93 unique keys -> 186 paired lines) or from all non-src public
-files (112 unique -> 224 paired lines). The suite therefore also includes
-the pre-existing public test/gate FENs tracked in `src/main.rs` +
-`src/board/mod.rs` on main (perft gates, mate/stalemate oracles,
-eval/search pins). Rationale: (1) the >=300 requirement is otherwise
-unmeetable from existing public material; (2) the master's own panel
-tooling (PANEL_EXCLUSION_SOURCES.md §2.2) classifies src test FENs and
-experiment docs as public artifact material harvested from public
-worktrees; (3) sources are taken from the `origin/main` @ `e50bf80` tree
-only, so no candidate-PR-specific FENs are included; (4) full per-source
-provenance below allows one-command rebuild under any stricter rule.
-Strict deterministic variants (generator flags; hashes recorded so either
-can be restored on demand):
-- `--exclude-src` (all non-src public files): 224 lines, sha256 `5432b9b434baf5abc2221121d2644cc752afd8439cfb5fa7097bd0dd8965d376`
-- `--collections-only` (established collection files only): 186 lines,
-  sha256 `29396158d108deadc29aad6153244f332fe1aa984bfb1a1911f6564c01fe36b4`
+alone (93 unique keys -> 186 paired lines unvalidated) or from all
+non-src public files (112 unique -> 224 paired lines unvalidated). The
+suite therefore also includes the pre-existing public test/gate FENs
+tracked in `src/main.rs` + `src/board/mod.rs` on main (perft gates,
+mate/stalemate oracles, eval/search pins). Rationale: (1) the >=300
+requirement is otherwise unmeetable from existing public material;
+(2) the master's own panel tooling (PANEL_EXCLUSION_SOURCES.md §2.2)
+classifies src test FENs and experiment docs as public artifact material
+harvested from public worktrees; (3) sources are taken from the
+`origin/main` @ `e50bf80` tree only, so no candidate-PR-specific FENs are
+included; (4) full per-source provenance below allows one-command rebuild
+under any stricter rule. Strict deterministic variants (generator flags,
+validated with the same python-chess 1.11.2 pair
+filter; hashes recorded so either can be restored on demand):
+- `--exclude-src` (all non-src public files): **206 lines** (103 pairs),
+  sha256 `ef38ea356f62b735fe226b101f492db716ba6a9a885ef5542a4e3db6d022db77`
+- `--collections-only` (established collection files only): **172 lines**
+  (86 pairs), sha256 `90e8ef133556c2e7806002f775d6cfa4f8a10e433919394b17f4a15c95a4e8c6`
 If the master rules that src/ test FENs are out of scope, regenerate with
 the corresponding flag; the suite is replaced deterministically.
 
@@ -478,28 +526,30 @@ plus all files added by this candidate PR (`E7b-LOG.md`,
 `E7B-T1-REVIEW-CHECKLIST.md`, `experiments/e7b/*`).
 
 ### Panel-disjointness audit (observation for A7 / open item O-15)
-- 222 of the 250 unique source keys are inside the pinned public
-  exclusion artifact v3 (`tools/panel_exclusions.fen` @ `e50bf80`); 28 are
-  outside: {'experiments/e4/e4c-pin-suite.fen': 25, 'experiments/e4/e4c-pin-suite.tsv': 25, 'src/main.rs': 3}.
-- Only 17 of the 250 keys have BOTH color forms inside the artifact
-  (most keys have base-inside/reverse-outside), i.e. the artifact mostly
-  stores one color form per public position, so color-reversed G1 lines are
-  mostly NOT covered by the panel exclusion list.
+- Source-key level (250 unique keys before validation): 222 inside the
+  pinned exclusion artifact v3; 28 outside (25 unique SEE pin-suite
+  positions whose raw .fen/.tsv lines the v3 quoted-string harvest missed
+  + 3 src/main.rs keys).
+- Validated-suite level (404 unique keys after the pair filter): 185
+  inside the artifact; only 16 keys have BOTH color forms inside; 219
+  lines have keys outside the artifact.
 - Flagged for the master: the v3 harvest reads quoted/backticked/fenced
-  strings, so raw `.fen` file lines (the SEE pin suite) were missed; and
-  mirror forms are not harvested at all. If G1 and the fresh panel must be
-  disjoint in both color forms, the exclusion harvest needs raw-.fen-line
-  and mirror-form coverage (candidate A7/O-15 item). No suite position was
-  sourced from any sealed/fresh file; the artifact was used only for this
-  overlap audit, never as a position source.
+  strings, so raw `.fen` file lines (the SEE pin suite) were missed, and
+  mirror forms are not harvested at all — color-reversed G1 lines are
+  mostly NOT covered by the panel exclusion list. If G1 and the fresh
+  panel must be disjoint in both color forms, the exclusion harvest needs
+  raw-.fen-line and mirror-form coverage (candidate A7/O-15 item). No
+  suite position was sourced from any sealed/fresh file; the artifact was
+  used only for this overlap audit, never as a position source.
 
-### Source provenance (origin/main @ e50bf80)
+### Source provenance (origin/main @ e50bf80; unique-key counts are
+pre-validation source contributions)
 Format per line: `<git blob sha>  <content sha256>  <unique keys>  <category>  <path>`
 ```
-51c8c50ca74b5c8e78800598ca02732b8f30b539  47051e8476688f47320bcb81ebc26d162e2371c12266af2302603f4b171ef5f9    1  public root doc                        CORRECTIONS.md
+fb94af53602b829438ccde1b2181f910a54c519e  47051e8476688f47320bcb81ebc26d162e2371c12266af2302603f4b171ef5f9    1  public root doc                        CORRECTIONS.md
 d831c4dd7a4508ead52481b9b70998cac30da5cf  3bb15a21d3e6c723eee2428c998f220cdecd42ff20bacc4956807067bedc4ce8    2  public root doc                        EXPERIMENTS.md
-f1e72dbecc08ed352563378d7112c8c294ecaa83  5f88aa0d4d0b4c1b850f1b48e0a2e44ffa92e6599efcfea958a7a5c172322e86    1  public root doc                        PAPER_NOTES.md
-f43a45a140124d83415ee149f276533b3d39a7fc  a9d3643dfddadc53da23d997c8d8f34120681246d439d3efb363c96e51991b18    2  public root doc                        experiments.jsonl
+8045ece24b8211ce915ac5a4cc717c02dee756f7  5f88aa0d4d0b4c1b850f1b48e0a2e44ffa92e6599efcfea958a7a5c172322e86    1  public root doc                        PAPER_NOTES.md
+03622ca577197e089d87faadce7b95e5a6d916ee  a9d3643dfddadc53da23d997c8d8f34120681246d439d3efb363c96e51991b18    2  public root doc                        experiments.jsonl
 f6fdfb2f9049d4d64c684192a5d8249403d6107b  f250ba634bf1fefcd864bb3f8c8e732c2c874a37a2d6fe9bdb13ea466ba439f8    6  public experiment log/doc              experiments/e3/e3a-lmr-implementer-log.md
 1b9aa2c224f106654f803a65c9ab2bab30803504  2d8f45a22fe2b4e14f19ce5458c5120c121ac747e6f731522fe891f671e791d0    2  public experiment log/doc              experiments/e3/e3b-aspiration-implementer-log.md
 f85751624088fdb49008b365ad213466d974f0b0  d3cde795c7092770523a0ca5e81371bcf2019b276ba6ed794e61e81a5d4c7723    1  public experiment log/doc              experiments/e3/e3b-aspiration-review.md
@@ -526,16 +576,17 @@ cc3172b008bdb2db0ec4e13a564cc9ee5c2f2142  5344a0d872a41de97c9486d9600ec934a62ce6
 41e57cbaf690f9ee9131d3318ecd53322f100ab2  874e08652e077c7ea6a233eb8affef932ebfe5e23f722153a5954f19a6801a97   14  endgame collection file                tools/make_endgame_suite.py
 bd5660be971b4111b34984680e9b6b46a8857a4d  6193338d50e41446e9c4fae855fef158854d324d489630ad263e79b14cb161c3    7  bench collection file (incl. book exits) tools/search_eval.py
 ```
-Total: 29 source files, 250 unique normalized keys,
-484 suite lines, suite sha256 `f7daa90b4073645725742bae8ceea57c5fb29af3bad48570c32b46f7a13451a1`.
+Total: 29 source files, 250 unique normalized source
+keys, 404 validated suite lines, suite sha256 `0b6ca2eda1434ae802c23ac45e5ef29774ae167f21418edb24906eb0127ff28b`.
 
 ### Exact G1 d6 command (PRE-COMMITTED, NOT RUN — requires new master token)
 morue's UCI loop is asynchronous (src/uci.rs): a `position`/`ucinewgame`/
 `quit` pipelined immediately after `go` aborts the search, so each search
 must wait for its `bestmove`. The committed driver
-`experiments/e7b/g1_run_d6.py` (stdlib-only) does exactly that and writes a
-raw per-position log (fen, depth, score_kind, score, nodes, bestmove,
-wall_s). Exact command, per binary:
+`experiments/e7b/g1_run_d6.py` (stdlib-only; fixed in review round 2 and
+covered by the synthetic fake-UCI tests above) does exactly that and
+writes a raw per-position log (fen, depth, score_kind, score, nodes,
+bestmove, wall_s). Exact command, per binary:
 
     python3 experiments/e7b/g1_run_d6.py --engine ./target/release/moruesec \
         --suite experiments/e7b/g1_public_suite.fens --depth 6 \
@@ -551,4 +602,5 @@ compared as mates), count |delta| > 50 cp, bestmove flips on |ref| >= 300 cp
 FENs (must be 0), mates preserved, |mean signed delta| <= 5 cp, and nps
 regression <= 3% (nps = nodes / wall_s per search; the engine does not
 print nps). Searches may complete below d6 on mate positions; the raw log
-records the actual depth.
+records the actual depth. Any missing/malformed result or process error
+exits the driver nonzero.

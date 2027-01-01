@@ -29,8 +29,15 @@ lines whose key was already emitted are skipped (final dedup).
 Strict variants for provenance (recorded in E7b-LOG.md):
   --exclude-src       drop src/ test/gate positions
   --collections-only  only the established collection files
+Validation (PR #24 review round 2):
+  --validate-pairs   pair-wise legality filter with python-chess: keep an
+                     adjacent color-reversed pair only if BOTH lines pass
+                     chess.Board(fen).is_valid(); rejected rows are written
+                     to --rejected-out. python-chess is a SUITE-TOOLING
+                     dependency only (run via `uv run --with python-chess`);
+                     the engine itself remains zero-dependency.
 A JSON report (per-source path/category/sha256/unique keys, totals, output
-sha256) is printed to stdout.
+sha256, validation stats incl. the python-chess version) is printed to stdout.
 """
 import argparse
 import hashlib
@@ -118,6 +125,11 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--exclude-src', action='store_true')
     ap.add_argument('--collections-only', action='store_true')
+    ap.add_argument('--validate-pairs', action='store_true',
+                    help='pair-wise python-chess Board.is_valid() filter '
+                         '(suite-tooling dependency only)')
+    ap.add_argument('--rejected-out', default=None,
+                    help='where to write rejected rows (default: <out>.rejected)')
     args = ap.parse_args()
 
     sources = {}
@@ -156,6 +168,53 @@ def main():
             if kk not in emitted:
                 emitted.add(kk)
                 lines.append(canon(kk))
+
+    validation = None
+    rejected = []
+    if args.validate_pairs:
+        try:
+            import chess
+        except ImportError:
+            sys.exit('error: --validate-pairs needs python-chess; run via '
+                     '`uv run --with python-chess python3 ...` '
+                     '(suite-tooling dependency only, not an engine dependency)')
+        if len(lines) % 2:
+            sys.exit('error: odd line count; cannot pair-validate')
+        chess_version = chess.__version__
+        kept = []
+        pairs_total = len(lines) // 2
+        pairs_dropped = 0
+        for i in range(0, len(lines), 2):
+            pair = lines[i:i + 2]
+            ok = True
+            for fen in pair:
+                try:
+                    if not chess.Board(fen).is_valid():
+                        ok = False
+                        break
+                except ValueError:
+                    ok = False
+                    break
+            if ok:
+                kept.extend(pair)
+            else:
+                pairs_dropped += 1
+                rejected.extend(pair)
+        validation = {
+            'python_chess_version': chess_version,
+            'pairs_total': pairs_total,
+            'pairs_kept': pairs_total - pairs_dropped,
+            'pairs_dropped': pairs_dropped,
+            'rows_dropped': len(rejected),
+        }
+        lines = kept
+        rejected_out = args.rejected_out or (args.out + '.rejected')
+        with open(rejected_out, 'w') as fh:
+            fh.write('\n'.join(rejected) + ('\n' if rejected else ''))
+        validation['rejected_out'] = rejected_out
+        validation['rejected_sha256'] = hashlib.sha256(
+            ('\n'.join(rejected) + ('\n' if rejected else '')).encode()).hexdigest()
+
     out_bytes = ('\n'.join(lines) + '\n').encode()
     with open(args.out, 'wb') as fh:
         fh.write(out_bytes)
@@ -173,6 +232,7 @@ def main():
         'suite_lines': len(lines),
         'output': args.out,
         'output_sha256': hashlib.sha256(out_bytes).hexdigest(),
+        'validation': validation,
     }
     print(json.dumps(report, indent=1))
 
