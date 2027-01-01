@@ -164,10 +164,9 @@ impl Board {
     // Generate the legal moves: the pseudo-legal moves that do not leave
     // the king in check. The board must have a king for each side.
     pub fn generate_legal_moves(&self) -> Vec<Move> {
-        self.generate_pseudo_legal_moves()
-            .into_iter()
-            .filter(|m| self.is_legal_move(m))
-            .collect()
+        let mut moves = self.generate_pseudo_legal_moves();
+        moves.retain(|m| self.is_legal_move(m));
+        moves
     }
 
     // FIX EXPERIMENT: legal captures and promotions only, legality-checked
@@ -712,4 +711,33 @@ pub(crate) fn square_from_algebraic(algebraic: &str) -> Result<i32, &'static str
     // Files are a-h (0-7), ranks are 1-8 in algebraic notation and
     // 0-7 on the board
     Ok((bytes[1] - b'1') as i32 * 8 + (bytes[0] - b'a') as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legal_move_retain_matches_filter_collect_order() {
+        let fens = [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "1k6/8/8/8/8/8/5r2/R3K2R w KQ - 0 1",
+            "8/8/8/KPp4r/8/8/8/7k w - c6 0 1",
+            "8/2P5/8/8/8/8/8/k6K w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            // The original implementation pins both legality and stable order.
+            let expected: Vec<_> = board
+                .generate_pseudo_legal_moves()
+                .into_iter()
+                .filter(|m| board.is_legal_move(m))
+                .collect();
+            assert_eq!(
+                board.generate_legal_moves(),
+                expected,
+                "order/legality mismatch for {fen}"
+            );
+        }
+    }
 }
