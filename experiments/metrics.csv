@@ -83,3 +83,5 @@ E5-a2,e5-a2,2027-01-01,static_mae_dev,pending,static-v1,-,gene A minus unstoppab
 E5-a3,e5-a3,2027-01-01,static_mae_dev,pending,static-v1,-,minimal deviation: tapered H2 table only; pushed f1eedcf; screen queued (part6)
 E5-b2,e5-b2,2027-01-01,static_mae_dev,pending,static-v1,-,OCB scale 32->50; pushed 3b6f533; screen queued (part6)
 E5-b3,e5-b3,2027-01-01,static_mae_dev,pending,static-v1,-,ablation: zeroing signatures only; pushed f3036f1; screen queued (part6)
+E5-c-mopup,e5-c,2027-01-01,static_mae_dev,139.8,static-v1,clean,vs main 138.6; +0.87% FAIL +0.5% guard; equal 108.8 vs 107.3 (+1.4%); endgame 160.3 vs 158.4 REGRESSED (target was improvement); search guard 101.9 vs 101.2 (+0.7% within A4); NO MERGE as-is
+E4-e-makeunmake,e4-e,2027-01-01,search_mae_200ms,100.4,tc200-se2000,clean,vs main 101.2; rho 0.457 vs 0.450; sign 0.880 vs 0.861; PASS positive (speedup converts at fixed movetime)
