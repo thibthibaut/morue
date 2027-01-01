@@ -2,6 +2,8 @@
 
 **Companion to `experiments/scout3.md`.** Three highest-value, non-duplicative cards prioritized for king danger (gap a) and rook activity (gap b) from `ANALYSIS.md`, plus one conversion card (gap c). Each card specifies a mailbox/offset-board algorithm, fixed-size stack storage bounds, symmetry argument, failure modes, and a pre-registered target.
 
+**License & evidence hygiene:** Source repos include no-license projects (zathras, Sirius — no LICENSE file, all-rights-reserved) and MIT-licensed projects (rookie-chess-engine). All formulas below are **math paraphrases with attribution** — no source code is reproduced or ported. All numeric parameters are **published foreign-scale / self-reported values — pre-registered pins only; re-derive or re-tune against morue's own panel before use**. The mailbox algorithms are original pseudocode written for morue's board representation, not translations of external source.
+
 **Morue board representation (verified from `src/board/mod.rs` + `src/eval.rs`):**
 - `pieces: [Option<Piece>; 64]`, square index `s = rank*8 + file`, a1=0, h1=7, a8=56, h8=63
 - `file = s & 7` (0=a..7=h), `rank = s >> 3` (0=rank1..7=rank8)
@@ -25,12 +27,12 @@
 **Loss-analysis target:** Game 0 — Ke1 uncastled, queens on, morue static 0.00 vs SF −64; c4?? opens lines toward own king → −744 (swing 673 cp). Game 4 — black Kb5 advanced, morue −285 vs SF +286 (diff −571). Loss-analysis H1: *"king uncastled/in center while queens on."* MG king PST currently **rewards** Kb1 at +30.
 
 **Sources:**
-- rookie-chess-engine `eval_king_safety_side()` — tournament-tested weights with documented history ("Run 34", "Games 20, 22 refutation"):
+- rookie-chess-engine `eval_king_safety_side()` — author-documented parameter history (self-reported) ("Run 34", "Games 20, 22 refutation"):
   https://github.com/malikarpit/rookie-chess-engine/blob/main/src/eval/heuristic.cpp
 - zathras issue #182 — Eden's original uncastled center king + exponential open-file penalties:
   https://github.com/nczempin/zathras/issues/182
 
-**Published weights (rookie, mg/eg):**
+**Published parameter values (rookie — foreign-scale, self-reported; re-derive before use), mg/eg:**
 
 | term | mg | eg | condition |
 |---|---|---|---|
@@ -41,7 +43,7 @@
 | `KING_OPEN_FILE` | −40 | −10 | open file on king's file (no R/Q needed) |
 | `KING_SEMI_OPEN` | −20 | −5 | semi-open file on king's file |
 
-zathras/Eden original: uncastled center king −35 on d1/e1/f1, −55 if king walks up; open-file penalty `−30 * 2^openFiles` (exponential — **do not copy**, use rookie's flat per-file values instead).
+zathras/Eden original (no-license repo; math paraphrase): uncastled center king −35 on d1/e1/f1, −55 if king walks up; open-file penalty grows exponentially with the number of open files around the king (`−30 * 2^openFiles` — **use rookie's flat per-file values instead, do not reproduce the exponential form**).
 
 **Mailbox algorithm (allocation-free):**
 ```
@@ -174,17 +176,17 @@ fn king_danger(board: &Board, color: Color) -> i32 {
 
 **Loss-analysis target:** Game 2 — Rc5?? vs Rc4! (swing 201 cp), ROOK_TABLE flat ±5–10 cp, Rc4/Rc5 statically identical. Game 11 — morue +160 vs SF +36 (diff +124), active rooks undervalued. Top disagreement −608 cp on `4Rbk1/1pR5/p2r1PK1/2p3P1/8/8/8/8` (passer + rook activity). Loss-analysis H2: *"rook on open file / 7th rank / behind own passed pawn."*
 
-**Why non-duplicative:** E2-d tried a *flat* rook open/semi-open bonus and failed. This card adds a **targeting dimension** — bonus scales when the enemy king or queen is on the same open file — which is a strictly more specific signal. RIP independently tuned `rook_open_file_attacks_king=30` and `rook_open_file_attacks_queen=27` as separate parameters.
+**Why non-duplicative:** E2-d tried a *flat* rook open/semi-open bonus and failed. This card adds a **targeting dimension** — bonus scales when the enemy king or queen is on the same open file — which is a strictly more specific signal. RIP independently publishes `rook_open_file_attacks_king=30` and `rook_open_file_attacks_queen=27` as separate parameters (self-reported values).
 
 **Sources:**
-- Rust-In-Pieces `white_rook()` — SPSA-tuned targeting bonuses:
+- Rust-In-Pieces `white_rook()` — published targeting parameter values (self-reported):
   https://github.com/tam137/Rust-In-Pieces/blob/master/src/eval_service.rs
 - rookie-chess-engine `heuristic.cpp` — boosted open-file weights with documented tuning history ("Official Change 3: derived from Set 5 Champion"):
   https://github.com/malikarpit/rookie-chess-engine/blob/main/src/eval/heuristic.cpp
 - Sirius `evaluateRookOpen()` — two-level open/semi-open split:
   https://github.com/mcthouacbb/Sirius/blob/main/Sirius/src/eval/eval_terms.cpp
 
-**Published weights (mg/eg):**
+**Published parameter values (foreign-scale, self-reported; re-derive before use), mg/eg:**
 
 | term | RIP | rookie | Sirius |
 |---|---|---|---|
@@ -294,44 +296,30 @@ fn rook_activity(board: &Board, color: Color) -> i32 {
 - zathras PR #183 (merge):
   https://github.com/nczempin/zathras/pull/183
 
-**Published formula (Eden, via zathras):**
-```
-if (isEndgame(both_sides) && whiteMValue > blackMValue + 105) {
-    diff = whiteMValue + blackMValue - 500;   // total material minus one rook
-    bonus = (8000 - diff) / 100;
-    if (bonus > 74) bonus = 74;
-    if (bonus > 0) whiteValue += bonus;
-}
-// Symmetric for Black.
-```
-At total endgame material ~4000 cp: bonus ≈ (8000−3500)/100 = 45 cp. At ~1000 cp: bonus ≈ 74 cp (capped). The *less* material on board, the *bigger* the bonus for the side ahead.
+**Published formula (Eden, via zathras — math paraphrase, not source code):**
 
-**Mailbox algorithm (allocation-free):**
-```
-fn trade_down_bonus(board: &Board, phase: i32) -> i32 {
-    // Material already accumulated in the main eval loop — just need the totals.
-    // These are computed as part of the existing 64-square scan; zero extra reads.
-    let white_mat: i32 = /* sum of material_value(p.kind) for White non-king pieces */;
-    let black_mat: i32 = /* same for Black */;
+The trade-down bonus is a continuous function of total non-king material. When one side leads by more than a threshold (author value: ~105 cp) and the position meets an endgame material gate, the leading side receives a bonus that *increases* as total material *decreases*. The author's parameterization, expressed mathematically:
 
-    // Endgame gate: both sides below threshold (reuse game_phase)
-    // zathras isEndgame(): each side has <= some piece count.
-    // Simple proxy: total non-pawn material below KING_TAPER_CAP (2400)
-    if phase >= KING_TAPER_CAP { return 0; }
+> bonus = clamp( (C₁ − (M_white + M_black − C₂)) / C₃, 0, C₄ )
 
-    let total = white_mat + black_mat;
-    let diff = total - 500;  // Eden's constant: one rook
+where M_white and M_black are the sides' material sums, and the author's published constants are C₁=8000, C₂=500, C₃=100, C₄=74. The leading-side threshold is ~105 cp. The function is applied with opposite sign depending on which side leads.
 
-    if white_mat > black_mat + 105 {
-        let bonus = ((8000 - diff) / 100).clamp(0, 74);
-        return bonus;          // White ahead: positive (White-perspective)
-    } else if black_mat > white_mat + 105 {
-        let bonus = ((8000 - diff) / 100).clamp(0, 74);
-        return -bonus;         // Black ahead: negative
-    }
-    0
-}
-```
+Attribution: formula and constants as published in zathras issue #179 and merged in PR #183, originating from the Eden engine. zathras has no LICENSE file (all-rights-reserved); this is a mathematical paraphrase for research purposes, not a code reproduction.
+
+At total endgame material ~4000 cp: bonus ≈ 45 cp. At ~1000 cp: bonus ≈ 74 cp (capped). The *less* material on board, the *bigger* the bonus for the side ahead.
+
+**Mailbox algorithm (allocation-free, original pseudocode for morue's board):**
+
+The computation requires only the two material sums (already accumulated in morue's existing 64-square eval loop) and the game phase (already computed). The mathematical steps are:
+
+1. Gate: if `game_phase >= KING_TAPER_CAP` (2400), return 0 — not yet an endgame.
+2. Compute `total = white_material + black_material`.
+3. Determine the leading side and the lead margin. If neither side leads by more than the threshold (~105 cp), return 0.
+4. Compute the raw bonus from the mathematical formula above using the leading side's perspective.
+5. Clamp the bonus to `[0, cap]` (author cap: 74).
+6. Return `+bonus` if White leads, `−bonus` if Black leads (White-perspective).
+
+All constants (C₁=8000, C₂=500, C₃=100, C₄=74, threshold=105) are **author-chosen values for the author's material scale — re-derive for morue's scale before use**. The endgame gate (`phase < KING_TAPER_CAP`) is a morue-specific proxy, not from the source.
 
 **Fixed-size stack storage bounds:**
 - `white_mat`, `black_mat`, `total`, `diff`, `bonus`: 5 × i32 = 20 bytes
@@ -341,11 +329,11 @@ fn trade_down_bonus(board: &Board, phase: i32) -> i32 {
 - **White-perspective:** formula returns positive when White is ahead, negative when Black is ahead. Directly additive to the White-perspective score.
 - **Mirror symmetry (vertical, `s ^ 56`):** material values are color-agnostic (same `material_value()` for both colors). Swapping colors swaps `white_mat`/`black_mat`, which negates the result. **Mirror-antisymmetric (correct for White-perspective).**
 - **Turn independence:** no reference to `board.turn`. **Turn-independent.**
-- **Integer division truncation:** Rust `/` truncates toward zero. `(8000 - diff) / 100` for negative `8000-diff` would truncate toward zero (e.g., −50/100 = 0, not −1). The `.clamp(0, 74)` handles this — negative intermediate values become 0. **No sign asymmetry from division.**
+- **Integer division truncation:** Rust `/` truncates toward zero. The raw bonus formula can produce negative intermediate values at high material; the clamp to `[0, cap]` handles this — negative intermediates become 0. **No sign asymmetry from division.**
 
 **Failure modes:**
 1. **Incentivizes trading into drawn endgames** — e.g., trading into K+B vs K. Guard: apply trade-down bonus *before* E5-b's drawish scales so the scale zeroes it out. Or exclude pawnless signatures explicitly.
-2. **Threshold/cap re-derivation** — Eden's 105 cp threshold and 74 cp cap are tuned for Eden's material values. morue uses P100/N320/B330/R500/Q900 (same as zathras). Start with Eden's constants; re-tune via E6-b's Texel harness if needed.
+2. **Threshold/cap re-derivation** — the author's 105 cp threshold and 74 cp cap are chosen for the author's material scale. morue uses P100/N320/B330/R500/Q900 (same nominal values as zathras). Start with the author's constants as pre-registered pins; re-derive via morue's own tuning harness before trusting them.
 3. **Conflict with RIP `endgame_scale_drawish=4%`** — RIP scales *down* when ahead with no pawns by ≤minor; Eden scales *up* the bonus for trading down. Opposite directions for pawnless endgames. Test independently; do not combine without evidence.
 4. **`isEndgame` gate definition** — zathras uses per-side piece-count thresholds. The `phase < KING_TAPER_CAP` proxy (total non-pawn material < 2400) is simpler but may activate too early/late. Measure the activation rate on dev sample.
 5. **Partially covered by ICCA scout #4** — the *concept* (trade when ahead) was mentioned via Chess 4.5 hashing. This continuous formulation is mechanistically distinct but addresses the same chess principle. Flag in experiment log.
@@ -369,4 +357,4 @@ fn trade_down_bonus(board: &Board, phase: i32) -> i32 {
 
 ---
 
-*Documentation only. No engine source modified. All algorithms described are original implementations derived from published *ideas* and *weights* — no code copied from external AGPL/GPL sources.*
+*Documentation only. No engine source modified. All formulas are math paraphrases with attribution — no source code is reproduced or ported from external projects (some of which are no-license/all-rights-reserved). Mailbox algorithms are original pseudocode for morue's board representation. All numeric parameters are published foreign-scale / self-reported values — re-derive or re-tune before use.*

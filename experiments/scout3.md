@@ -5,18 +5,18 @@
 - **(b) Rook activity / openness / rook-behind-passer** — game 2 (Rc5?? vs Rc4!, swing 201, ROOK_TABLE flat ±5–10 cp, Rc4/Rc5 statically identical); game 11 (+160 vs +36, diff +124); top disagreement −608 cp on `4Rbk1/1pR5/p2r1PK1/2p3P1/8/8/8/8` (undervalues passer + rook activity).
 - **(c) Endgame conversion / scale-up** — game 11 material overvaluation (+124 cp); −734 cp diff where morue counts material at face value while pieces are uncoordinated.
 
-**Constraint:** morue is AGPLv3, external Reckless is AGPL too — **ideas only, never copy code**. All techniques below are described as mechanisms with published weights; implementation must be original.
+**License & evidence hygiene:** morue is AGPLv3. Source repos surveyed include no-license projects (zathras, Sirius, Voraxis — no LICENSE file, all-rights-reserved) and MIT-licensed projects (rookie-chess-engine). This report describes mechanisms and published numeric parameters as *ideas*; no source code is reproduced or ported. All weight values are **published foreign-scale / self-reported values from external projects — pre-registered pins only; re-derive or re-tune against morue's own measurement panel before any use**. External Elo/CCRL claims are author self-reports, not verified measurements, and are omitted where they could imply strength transfer.
 **Novelty filter:** read `experiments/scout2.md`, `experiments/icca-scout.md`, `experiments/e4/e4-research-eval.md`, `BASELINE_E6.md`, `EXPERIMENTS.md`. Cards below are either new sources or new angles on previously-surveyed terms, explicitly flagged.
-**Method:** read-only. Cloned 5 new repos (zathras, Sirius, rookie-chess-engine, bloodchess, tantabus) to /tmp/scout2, read eval source + tuned weights, fetched GitHub issues/PRs. No morue engine source touched. This file + a git branch/PR are the only writes.
+**Method:** read-only. Cloned 5 new repos (zathras, Sirius, rookie-chess-engine, bloodchess, tantabus) to /tmp/scout2, read eval source + published parameter values, fetched GitHub issues/PRs. No morue engine source touched. This file + a git branch/PR are the only writes.
 **Date:** session date. All URLs verified fetchable during this session.
 
 ---
 
 ## 0. Executive summary
 
-The loss analysis points at three specific eval gaps, and this round found **directly applicable, tournament-tested techniques** for each:
+The loss analysis points at three specific eval gaps, and this round found **directly applicable techniques with published parameter values** for each:
 
-- **(a) King danger:** **Sirius** (mcthouacbb/Sirius, ~3600+ Elo) has a safe-vs-unsafe check distinction with tuned weights (safe knight check +98 mg vs unsafe +17 mg — a 6× ratio), plus queenless attack discount, weak king ring, flank attacks, and pinned/discovered attacker penalties. **rookie-chess-engine** (~2470 Elo, C++20) has tournament-tested uncastled-king center-ray penalties (−70 mg) and ray-battery terms (−90 mg) with documented tuning history ("Run 34", "Games 5, 27 refutation"). **zathras** documents Eden's exponential open-file king penalty (`−30 * 2^openFiles`) and uncastled center king penalty (−35 on d1/e1/f1).
+- **(a) King danger:** **Sirius** (mcthouacbb/Sirius) has a safe-vs-unsafe check distinction with published parameter values (safe knight check +98 mg vs unsafe +17 mg — a 6× ratio), plus queenless attack discount, weak king ring, flank attacks, and pinned/discovered attacker penalties. **rookie-chess-engine** (MIT-licensed, C++20) has uncastled-king center-ray penalties (−70 mg) and ray-battery terms (−90 mg) with author-documented tuning history ("Run 34", "Games 5, 27 refutation" — self-reported, not independently verified). **zathras** (no license) documents Eden's exponential open-file king penalty (`−30 * 2^openFiles`) and uncastled center king penalty (−35 on d1/e1/f1).
 - **(b) Rook activity:** **Sirius** has a 2×2×8 passed-pawn table indexed by [blocked][controlled][rank] and a `PASSER_SLIDER_BEHIND` table (enemy rook/queen behind your passer, negative by rank down to −95 eg). **rookie-chess-engine** has separate Tarrasch bonuses for friendly rook behind own passer (+15/+30) vs enemy rook behind your passer (−10/−20), plus king-distance escort terms. **RIP** has rook-open-file-attacks-king (+30) and attacks-queen (+27) targeting bonuses.
 - **(c) Endgame conversion:** **zathras** merged the **Eden trade-down bonus** (PR #183): when ahead >105 cp in endgame, `bonus = (8000 − total_material) / 100` capped at 74 — the less material on board, the bigger the bonus, directly incentivizing trades when ahead. **Sirius** has a **complexity term** that scales the eval *up* in pawn-rich endgames (`COMPLEXITY_PAWN_ENDGAME = +123 eg`, `COMPLEXITY_PAWNS_BOTH_SIDES = +127 eg`). **bloodchess** recognizes permanently blocked positions and leaves only a small fraction of the score.
 
@@ -35,7 +35,7 @@ The loss analysis points at three specific eval gaps, and this round found **dir
 - RIP `eval_service.rs` `king_safety()` (same safe-check concept, 12-feature version):
   https://github.com/tam137/Rust-In-Pieces/blob/master/src/eval_service.rs
 
-**Published weights (Sirius, tuned):**
+**Published parameter values (Sirius — foreign-scale, self-reported; re-derive before use):**
 
 | term | mg | eg |
 |---|---|---|
@@ -57,7 +57,7 @@ Sirius safe-square definition: `~pieces(us) & (~attacked[them] | (weak & attacke
 
 **Failure modes:**
 - Safe-check count can be noisy at static depth (the check may be parried by a non-capture). Mitigation: start with small weights, pre-register small bars.
-- Queenless discount can over-discount when the attacker has strong rook/bishop battery without queen. Sirius tuned eg=+331 for queenless (positive!) — sign flip between mg/eg suggests the term captures different things in different phases. Test mg-only first.
+- Queenless discount can over-discount when the attacker has strong rook/bishop battery without queen. Sirius published eg=+331 for queenless (positive!) — sign flip between mg/eg suggests the term captures different things in different phases. Test mg-only first.
 - Do not conflate with E2-b's failed pawn shield — safe checks measure *attacking potential*, not structural weakness.
 
 ---
@@ -75,7 +75,7 @@ Sirius safe-square definition: `~pieces(us) & (~attacked[them] | (weak & attacke
 - zathras issue #182 (Eden's original uncastled center king + exponential open-file penalties):
   https://github.com/nczempin/zathras/issues/182
 
-**Published weights (rookie, tournament-tested with documented history):**
+**Published parameter values (rookie — foreign-scale, author-documented history, self-reported; re-derive before use):**
 
 | term | mg | eg | note |
 |---|---|---|---|
@@ -104,7 +104,7 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 ### CARD 3 — Blockade-aware passed-pawn table + rook-behind-passer (gap b)
 
 **Mechanism:** Two coupled terms:
-1. **Blockade-aware passer value:** a 2×2×8 table indexed by [stop-square blocked?][push-square enemy-controlled?][rank]. A passer that is blocked AND controlled is worth dramatically less (or negative) than a free passer. This is the missing negative term from scout2 idea #3, now with a full tuned table.
+1. **Blockade-aware passer value:** a 2×2×8 table indexed by [stop-square blocked?][push-square enemy-controlled?][rank]. A passer that is blocked AND controlled is worth dramatically less (or negative) than a free passer. This is the missing negative term from scout2 idea #3, now with a full published table.
 2. **Rook-behind-passer (Tarrasch, both directions):** friendly rook behind own passer → bonus; enemy rook/queen behind your passer → penalty (restraining). Scale by passer rank.
 
 **Source:**
@@ -114,7 +114,7 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 - rookie-chess-engine `heuristic.cpp` `eval_passed_pawns()` lines 1261–1420:
   https://github.com/malikarpit/rookie-chess-engine/blob/main/src/eval/heuristic.cpp
 
-**Published weights (Sirius, tuned):**
+**Published parameter values (Sirius — foreign-scale, self-reported; re-derive before use):**
 
 `PASSED_PAWN[blocked][controlled][rank]` (mg/eg, ranks 4–7 shown):
 
@@ -127,7 +127,7 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 
 `PASSER_SLIDER_BEHIND[rank]` (enemy R/Q behind your passer): mg {0,0,0,−27,−25,−26,+8,−95}, eg {0,0,0,−13,−28,−44,−95,0}.
 
-**Published weights (rookie, tournament-tested):**
+**Published parameter values (rookie — foreign-scale, self-reported; re-derive before use):**
 
 | term | mg | eg |
 |---|---|---|
@@ -145,7 +145,7 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 
 **Failure modes:**
 - Double-counting with E5-a's passer terms (if E5-a is ever revived). The blockade-aware table *replaces* the flat rank bonus — do not stack them.
-- Sirius PASSED_PAWN table has negative values for low ranks even when unblocked/uncontrolled (rank 4: −31 mg) — this is tuned behavior, not a bug. Start from a monotonic approximation if uncomfortable.
+- Sirius PASSED_PAWN table has negative values for low ranks even when unblocked/uncontrolled (rank 4: −31 mg) — this reflects the author's fitted values, not a bug. Start from a monotonic approximation if uncomfortable.
 - Rook-behind-passer may conflict with rook-open-file bonus (E2-d, failed) on the same rook — decide precedence.
 - The enemy-slider-behind penalty (Sirius −95 eg at rank 7) is very large; test at half strength first.
 
@@ -163,7 +163,7 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 - Sirius `eval_terms.cpp` `evaluateRookOpen()`:
   https://github.com/mcthouacbb/Sirius/blob/main/Sirius/src/eval/eval_terms.cpp
 
-**Published weights:**
+**Published parameter values (foreign-scale, self-reported; re-derive before use):**
 
 | term | engine | mg | eg |
 |---|---|---|---|
@@ -203,16 +203,17 @@ zathras/Eden original: uncastled center king −35 on d1/e1/f1, −37 extra on c
 - zathras PR #183 (merge):
   https://github.com/nczempin/zathras/pull/183
 
-**Published formula (Eden, via zathras):**
-```
-if (isEndgame(both_sides) && whiteMValue > blackMValue + 105) {
-    diff = whiteMValue + blackMValue - 500;   // total material minus one rook
-    bonus = (8000 - diff) / 100;
-    if (bonus > 74) bonus = 74;
-    if (bonus > 0) whiteValue += bonus;
-}
-```
-At starting endgame material (~4000 cp total): bonus ≈ (8000−3500)/100 = 45 cp. At bare-bones endgame (~1000 cp total): bonus ≈ (8000−500)/100 = 74 cp (capped).
+**Published formula (Eden, via zathras — math paraphrase, not source code):**
+
+The trade-down bonus is a continuous function of total non-king material on the board. When one side leads by more than a threshold (author value: ~105 cp) and the position meets an endgame material gate, the leading side receives a bonus that *increases* as total material *decreases*. The author's parameterization, expressed mathematically:
+
+> bonus = clamp( (C₁ − (M_white + M_black − C₂)) / C₃, 0, C₄ )
+
+where M_white and M_black are the sides' material sums, and the author's published constants are C₁=8000, C₂=500, C₃=100, C₄=74. At high total material the bonus is small or zero; as pieces come off, the bonus grows toward the cap. The effect is a smooth incentive for the leading side to exchange pieces (not pawns) as the endgame progresses.
+
+Attribution: formula and constants as published in zathras issue #179 and merged in PR #183, originating from the Eden engine. zathras has no LICENSE file (all-rights-reserved); this is a mathematical paraphrase for research purposes, not a code reproduction. Constants are author-chosen values for the author's material scale — **re-derive for morue's scale before use**.
+
+At starting endgame material (~4000 cp total): bonus ≈ 45 cp. At bare-bones endgame (~1000 cp total): bonus ≈ 74 cp (capped).
 
 **Expected bucket:** endgame (<10 pieces) and late middlegame. Directly targets game 2 (Rc4! forces ...Rxc4 Nxc4 — trading rooks while ahead with the d6 passer; the trade-down bonus would make this trade *more* attractive to morue) and game 11 (morue overvalued material +160 vs SF +36; the trade-down bonus partially corrects by making material advantages less "sticky"). The loss analysis H2 explicitly calls for "when ahead, prefer trades."
 
@@ -220,7 +221,7 @@ At starting endgame material (~4000 cp total): bonus ≈ (8000−3500)/100 = 45 
 
 **Failure modes:**
 - Can incentivize trading into drawn endgames (e.g., trading into K+B vs K). Guard: exclude signatures covered by E5-b's drawish scales, or apply the trade-down bonus *before* drawish scaling so the scale zeroes it out.
-- The 105 cp threshold and 74 cp cap are Eden-tuned for Eden's material values; re-derive for morue's scale (P100/N320/B330/R500/Q900).
+- The 105 cp threshold and 74 cp cap are author-chosen for the author's material scale; re-derive for morue's scale (P100/N320/B330/R500/Q900).
 - May conflict with RIP's `endgame_scale_drawish=4%` (scale to 4% when ahead with no pawns by ≤minor) — the two terms pull in opposite directions for pawnless endgames. Test independently.
 - ICCA scout #4 mentioned "trade pieces, not pawns, when ahead" via Chess 4.5 material hashing — this is a different (continuous, no hash) mechanism, but the concept is related. Flag as partially covered.
 
@@ -236,7 +237,7 @@ At starting endgame material (~4000 cp total): bonus ≈ (8000−3500)/100 = 45 
 - Sirius `eval_constants.h` (weights):
   https://github.com/mcthouacbb/Sirius/blob/main/Sirius/src/eval/eval_constants.h
 
-**Published weights (Sirius, tuned):**
+**Published parameter values (Sirius — foreign-scale, self-reported; re-derive before use):**
 
 | term | mg | eg |
 |---|---|---|
@@ -298,7 +299,7 @@ Application: `egSign * max(complexity.eg(), −|eval.eg|)` where `egSign = sign(
 - zathras issue #185 (king-passer proximity, tapered):
   https://github.com/nczempin/zathras/issues/185
 
-**Published weights (Sirius, tuned):**
+**Published parameter values (Sirius — foreign-scale, self-reported; re-derive before use):**
 
 `OUR_PASSER_PROXIMITY[Chebyshev distance 0..7]` (own king to own passer push square):
 mg {+66,+86,+32,−7,−2,+3,+18,+3}, eg {+114,+82,+75,+61,+34,+21,+9,+18}
@@ -306,18 +307,18 @@ mg {+66,+86,+32,−7,−2,+3,+18,+3}, eg {+114,+82,+75,+61,+34,+21,+9,+18}
 `THEIR_PASSER_PROXIMITY[Chebyshev distance 0..7]` (own king to enemy passer push square):
 mg {−65,+1,+26,+21,+11,+14,+19,+18}, eg {+18,+1,+1,+26,+61,+77,+81,+67}
 
-**Published weights (rookie):**
+**Published parameter values (rookie — foreign-scale, self-reported; re-derive before use):**
 - W_PASSED_KING_DIST = {0, +8} per unit enemy king is *far* from passer (eg only)
 - W_PASSED_OWN_KING_DIST = {0, +8} per unit friendly king is *close* (eg only)
 - W_PASSED_UNESCORTED_PENALTY = {0, −10} per unit friendly king distance beyond 2 from 7th-rank passer
 
-**Expected bucket:** endgame (<10 pieces). Directly targets game 2 (d6 passer + king activity decisive), the −608 cp passer undervaluation, and the endgame bucket MAE (158.8 vs 108.1 equal). The loss analysis notes morue's endgame king table spans only ~10 cp vs observed king-related errors of 300–690 cp. E5-c tried mop-up + king-pawn tropism (6:3:2 weighted) and failed — this is a *different* formulation (per-passer Chebyshev distance tables, not weighted average Manhattan distance to all pawns).
+**Expected bucket:** endgame (<10 pieces). Directly targets game 2 (d6 passer + king activity decisive), the −608 cp passer undervaluation, and the endgame bucket MAE (158.4 vs 107.3 equal). The loss analysis notes morue's endgame king table spans only ~10 cp vs observed king-related errors of 300–690 cp. E5-c tried mop-up + king-pawn tropism (6:3:2 weighted) and failed — this is a *different* formulation (per-passer Chebyshev distance tables, not weighted average Manhattan distance to all pawns).
 
 **Complexity on 64-array:** **Low.** For each passer: Chebyshev distance from both kings to the passer's push square (simple arithmetic), then two 8-entry table lookups. No ray scans.
 
 **Failure modes:**
 - E5-c's king-pawn tropism failed its screen. The hypothesis here is that per-passer distance tables (Sirius) are more precise than weighted-average tropism (Demoschach 6:3:2). If this also fails, king-activity terms may simply not move morue's metrics.
-- Sirius OUR_PASSER_PROXIMITY has non-monotonic values (distance 0: +66, distance 1: +86, distance 2: +32) — tuned artifacts. Start from a monotonic approximation.
+- Sirius OUR_PASSER_PROXIMITY has non-monotonic values (distance 0: +66, distance 1: +86, distance 2: +32) — author-fitted artifacts. Start from a monotonic approximation.
 - Can conflict with mop-up (E5-c) which pushes the *winning* king toward the *losing* king — passer proximity pushes the winning king toward the *passer*. Test independently.
 - Overlaps with E4 survey §1.15 (king centralization + tropism) and §1.2 (passed pawns with king-distance interaction). Flag as a new formulation of surveyed concepts.
 
@@ -344,13 +345,13 @@ mg {−65,+1,+26,+21,+11,+14,+19,+18}, eg {+18,+1,+1,+26,+61,+77,+81,+67}
 
 **New repos cloned this round (/tmp/scout2):**
 - https://github.com/mcthouacbb/Sirius — `Sirius/src/eval/{eval.cpp, eval_constants.h, eval_terms.cpp, endgame.cpp, endgame.h}`
-- https://github.com/malikarpit/rookie-chess-engine — `src/eval/heuristic.cpp` (~2470 Elo, tournament-tested weights with documented tuning history)
+- https://github.com/malikarpit/rookie-chess-engine — `src/eval/heuristic.cpp` (MIT-licensed; author-documented tuning history, self-reported)
 - https://github.com/nczempin/zathras — `zathras_lib/src/Evaluator.h`, issues #179/#182/#185, PR #183
 - https://github.com/Faltiy/bloodchess — `src/{eval.blood, blocked.blood}`, issue #191
 - https://github.com/analog-hors/tantabus — `engine/src/eval.rs` (Eval type wrapper only, no eval terms)
 
 **Repos from scout2 re-examined for specific terms:**
-- https://github.com/tam137/Rust-In-Pieces — `src/eval_service.rs` (`king_safety()`, `white_rook()`, `scale_class()`, `apply_endgame_mopup()`), `src/config.rs` (tuned weights)
+- https://github.com/tam137/Rust-In-Pieces — `src/eval_service.rs` (`king_safety()`, `white_rook()`, `scale_class()`, `apply_endgame_mopup()`), `src/config.rs` (published parameter values)
 
 **GitHub issues/PRs fetched:**
 - https://github.com/nczempin/zathras/issues/179 (Eden trade-down bonus formula)
@@ -363,4 +364,4 @@ mg {−65,+1,+26,+21,+11,+14,+19,+18}, eg {+18,+1,+1,+26,+61,+77,+81,+67}
 
 ---
 
-*Scouting performed read-only; no engine source was modified. This report is the only file write. All techniques are described as ideas/mechanisms with published weights — implementation must be original (morue is AGPLv3; ideas are not copyrightable, code is).*
+*Scouting performed read-only; no engine source was modified. This report is the only file write. Techniques are described as ideas/mechanisms with published numeric parameters. Source repos include no-license projects (zathras, Sirius, Voraxis) — no source code is reproduced or ported; all formulas are math paraphrases with attribution. Weight values are foreign-scale / self-reported — re-derive or re-tune before use.*

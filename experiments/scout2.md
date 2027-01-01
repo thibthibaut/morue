@@ -2,21 +2,21 @@
 
 **Mission:** mine talkchess.com, GitHub small classical engines, engine author blogs, and 2024–2026 HCE-vs-NNUE discussions for **novel** eval heuristics and calibration techniques for morue (tiny zero-dep Rust, 64-array mailbox, eval-limited: node savings don't convert, time curve +110 Elo/10x).
 **Novelty filter applied:** read `experiments/icca-scout.md`, `experiments/e4/e4-research-eval.md`, `BASELINE_E6.md`, `EXPERIMENTS.md`, `e5/*` logs first. Everything below is outside the already-tried/surveyed set (tapered king PST, bishop pair, passed pawns flat+tapered, pawn shield, doubled/isolated, rook open file, drawish scales OCB/wrong-bishop/KNNvK/KRvMinor, mop-up+tropism, corrhist/LMR/PVS/aspiration/history/SEE/futility, KPK bitbase, Texel joint tuning, KQKP/KBNK/fortress, bitbases, blockage interior-node, dynamic material tables, Crafty refactor, small-piece pack, hanging/islands/holes taxonomy, pawn-ending search pack, attack-units king safety, mobility, tempo, outposts, bad bishop, Tarrasch, N-vs-B).
-**Method:** read-only. Cloned 15 engine repos to /tmp/scout2, read eval source + tuned weight files, fetched talkchess threads and GitHub PRs. No morue code touched. This file is the only write.
+**Method:** read-only. Cloned 15 engine repos to /tmp/scout2, read eval source + published parameter files, fetched talkchess threads and GitHub PRs. No morue code touched. This file is the only write.
 **Date:** session date. All URLs verified fetchable during this session.
 
 ---
 
 ## 0. Executive summary
 
-The richest vein this round was **reading the actual eval source and tuned-weight files of small modern handcrafted engines** — especially **Voraxis** (C++, Texel-tuned, +218±55.8 Elo from tuning alone), **Rust-In-Pieces** (Rust, SPSA-tuned, ~75 eval params with surprising signs), **rusty-rival** (Rust, 20+ HCE terms with SPSA-tuned weights), **ProtyV2** (Rust, Texel-tuned on *human* games only), **Inanis** (Rust, safe-check king safety), and **coeus** (Java, 832-param Gauss-Newton tuner). These engines publish concrete, tuned weight values that the classic wiki sources don't have.
+The richest vein this round was **reading the actual eval source and published parameter files of small modern handcrafted engines** — especially **Voraxis** (C++, Texel-style fitting), **Rust-In-Pieces** (Rust, SPSA-fitted, ~75 eval params with surprising signs), **rusty-rival** (Rust, 20+ HCE terms with SPSA-fitted values), **ProtyV2** (Rust, Texel-style fitting on *human* games only), **Inanis** (Rust, safe-check king safety), and **coeus** (Java, 832-param Gauss-Newton tuner). These engines publish concrete numeric parameter values that the classic wiki sources don't have. All values are **foreign-scale / self-reported — re-derive or re-tune before use**.
 
 **Top-5 novel ideas** (full top-10 in §3):
 
-1. **Threat matrix (attacker-type × victim-type)** — count how many enemy pieces of each type are attacked by each of your piece types, multiply by a tuned 8-entry weight table. Voraxis tuned weights: pawn→minor +42mg/+9eg, minor→rook +33/+14, hanging +22/+16, safe-pawn-push +9/+4. Cheap on mailbox (attacked-square occupant check). Targets the decisive bucket (MAE ≈ 405).
-2. **Safe-check king safety** — count squares from which each enemy piece type could give *safe* check (check square not attacked by defender, not adjacent to defender king). Inanis tuned: queen safe checks mg {−110,−104,−81,−39,+34,+82,+131,+202} by count. Voraxis/RIP independently converged on the same term. Cheap: precomputed attack tables + one safety filter.
-3. **Blocked/blockaded passed-pawn penalty** — a passer whose stop square is occupied or enemy-controlled loses most (or all) of its bonus; Voraxis tuned the EG blockaded table *negative* {0,3,−4,−7,−11,−5,−26,0}. E5-a failed partly because it paid full rank bonus to blocked passers; this is the missing negative term.
-4. **Pawn-ending scale-UP (the opposite of drawish scaling)** — Rust-In-Pieces SPSA-tuned `endgame_scale_pawn_ending = 182%`: pure pawn endings are *more* decisive than material suggests, so scale the score *up*, not toward zero. Every prior drawish-scale effort (E5-b, ICCA idea #2) scaled down; nobody scales up. One multiply, gated on material signature.
+1. **Threat matrix (attacker-type × victim-type)** — count how many enemy pieces of each type are attacked by each of your piece types, multiply by a published 8-entry parameter table. Voraxis published values: pawn→minor +42mg/+9eg, minor→rook +33/+14, hanging +22/+16, safe-pawn-push +9/+4. Cheap on mailbox (attacked-square occupant check). Targets the decisive bucket (MAE ≈ 405).
+2. **Safe-check king safety** — count squares from which each enemy piece type could give *safe* check (check square not attacked by defender, not adjacent to defender king). Inanis published: queen safe checks mg {−110,−104,−81,−39,+34,+82,+131,+202} by count. Voraxis/RIP independently converged on the same term. Cheap: precomputed attack tables + one safety filter.
+3. **Blocked/blockaded passed-pawn penalty** — a passer whose stop square is occupied or enemy-controlled loses most (or all) of its bonus; Voraxis published the EG blockaded table *negative* {0,3,−4,−7,−11,−5,−26,0}. E5-a failed partly because it paid full rank bonus to blocked passers; this is the missing negative term.
+4. **Pawn-ending scale-UP (the opposite of drawish scaling)** — Rust-In-Pieces published `endgame_scale_pawn_ending = 182%` (self-reported): pure pawn endings are *more* decisive than material suggests, so scale the score *up*, not toward zero. Every prior drawish-scale effort (E5-b, ICCA idea #2) scaled down; nobody scales up. One multiply, gated on material signature.
 5. **Material-magnitude eval scaling** — Alexandria `scale = (22400 + material)/32; eval × scale/1024` and lemonate `(700 + npm/32 + 8×pawns)/1024`: scale the *final* eval by total material on board, so thin endgames produce smaller-magnitude scores. Different from tapered eval (interpolates terms) and from signature-based drawish scales (E5-b): this scales by *how much* material, not *what* material.
 
 ---
@@ -27,14 +27,14 @@ The richest vein this round was **reading the actual eval source and tuned-weigh
 
 | Engine | Lang | Rep | Eval style | Key file |
 |---|---|---|---|---|
-| **Voraxis** | C++17 | bitboard+mailbox | Texel-tuned HCE, +218±55.8 Elo from tuning | `src/eval_params.h`, `src/evaluate.cpp` |
-| **Rust-In-Pieces** | Rust | bitboard | SPSA-tuned HCE, ~75 params | `src/config.rs`, `src/eval_service.rs` |
+| **Voraxis** | C++17 | bitboard+mailbox | Texel-style fitted HCE | `src/eval_params.h`, `src/evaluate.cpp` |
+| **Rust-In-Pieces** | Rust | bitboard | SPSA-fitted HCE, ~75 params | `src/config.rs`, `src/eval_service.rs` |
 | **rusty-rival** | Rust | bitboard | HCE+NNUE hybrid, 20+ HCE terms | `src/evaluate.rs`, `src/engine_constants.rs` |
-| **ProtyV2** | Rust | bitboard (shakmaty) | Texel on **human** games only | `src/eval.rs`, `src/tuned.rs`, `src/trained_params_v5.inc` |
+| **ProtyV2** | Rust | bitboard (shakmaty) | Texel-style on **human** games only | `src/eval.rs`, `src/tuned.rs`, `src/trained_params_v5.inc` |
 | **Inanis** | Rust | bitboard | HCE, safe-check king safety | `src/evaluation/{pawns,safety,material,params}.rs` |
 | **wompbreaker** | C++ | bitboard | classical tapered HCE | `src/eval/classical.cpp`, `src/eval/weights.hpp` |
 | **coeus** | Java | bitboard | 832-param Gauss-Newton tuner | `engine-core/.../eval/Evaluator.java`, `EvalParams.java` |
-| **maiolica** | C++ | **120-array mailbox** (same as morue!) | simple HCE, ~2000 Elo | `src/evaluate.cpp` |
+| **maiolica** | C++ | **120-array mailbox** (same as morue!) | simple HCE | `src/evaluate.cpp` |
 | **MinimalChessEngine** | C# | mailbox | PeSTO PSTs + attack-target table | `MinimalChess/Evaluation.cs` |
 | **lemonate** | Rust | bitboard | NNUE + material/50-move scaling | `src/search/eval_scale.rs`, PR #155 |
 | **Alexandria** | C++ | bitboard | NNUE + ScaleMaterial + 50-move damping | `src/eval.h` |
@@ -45,11 +45,11 @@ The richest vein this round was **reading the actual eval source and tuned-weigh
 - `talkchess.com/viewtopic.php?t=85633` — "Why don't engines consider the 50-move rule?" (confirms SF had halfmove-clock eval scaling in HCE era ≤ SF11)
 - `talkchess.com/viewtopic.php?t=81667` — "Stuck at 2400" (advice: build auto-tuning infra, add eval terms)
 - `talkchess.com/viewtopic.php?t=55955` — "Most common/top evaluation features?"
-- `github.com/Toby-Faucher/lemonate/pull/155` — 50-move eval scaling, **SPRT: −2.0 ± 8.0 Elo, NO GAIN** (negative result)
+- `github.com/Toby-Faucher/lemonate/pull/155` — 50-move eval scaling, **self-reported SPRT negative result** (author-reported, not independently verified)
 - `github.com/coeusyk/chess-engine/pull/469` — drawish endgame scaling with win-protection tests
 - `github.com/Yagya-Jha/Voraxis/pull/1` — full classical roadmap, Texel tuning methodology, SPSA-on-search rejected
 - `dogeystamp.com/chess{1..6}/` — tutorial series (SPRT methodology emphasis, no novel eval terms)
-- HCE→NNUE transition reports: typically +200–450 Elo for small engines (multiple talkchess threads) — context for why handcrafted eval ceiling matters
+- HCE→NNUE transition discussions on talkchess — context for why handcrafted eval ceiling matters (author self-reports, not verified measurements)
 
 ---
 
@@ -57,7 +57,7 @@ The richest vein this round was **reading the actual eval source and tuned-weigh
 
 Cross-checked every candidate against `icca-scout.md` §2, `e4-research-eval.md` §1, `BASELINE_E6.md`, `EXPERIMENTS.md` E1–E6, and `e5/*` logs. **Already covered (not re-recommended):** passed pawns in all forms (E1-H2, E5-a), doubled/isolated (E2-c), pawn shield (E2-b), rook open/semi-open (E2-d), OCB/wrong-bishop/KNNvK/KRvMinor scales (E5-b), mop-up + king-pawn tropism (E5-c), bishop pair flat (E2-a), tapered king PST (E1-H1), KPK bitbase (E6-a), Texel joint tuning on lichess labels (E6-b), KQKP/KBNK/fortress (E6-c), blockage/fortress interior-node (ICCA #2), dynamic material/imbalance tables (ICCA #4), Crafty refactor (ICCA #7), small-piece pack incl. trapped pieces and no-pawns penalty (ICCA #8), hanging/islands/holes/candidate taxonomy mention (ICCA #9), pawn-ending search pack (ICCA #10), attack-units king safety (ICCA honorable mention), mobility/space/tempo/outposts/bad bishop/Tarrasch/N-vs-B (E4 survey §1), all search-side terms (E3/E4).
 
-**Partially covered, new angle flagged:** "trade pieces when ahead" (ICCA #4 mentioned Chess 4.5 hashing; rusty-rival's continuous `pieces_traded × 3cp/100` formulation is a different mechanism — see honorable mentions). "Candidate passer" (ICCA #9 name-dropped it in the taxonomy; Voraxis has *tuned weights* — see idea #8). "ThreatBonus[attacker][victim]" (E4 §1.20 name-dropped SF-classic; no weights, no mailbox implementation, not prioritized — see idea #1).
+**Partially covered, new angle flagged:** "trade pieces when ahead" (ICCA #4 mentioned Chess 4.5 hashing; rusty-rival's continuous `pieces_traded × 3cp/100` formulation is a different mechanism — see honorable mentions). "Candidate passer" (ICCA #9 name-dropped it in the taxonomy; Voraxis has *published parameter values* — see idea #8). "ThreatBonus[attacker][victim]" (E4 §1.20 name-dropped SF-classic; no weights, no mailbox implementation, not prioritized — see idea #1).
 
 ---
 
@@ -71,12 +71,12 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 ### Idea 1 — Threat matrix: attacker-type × victim-type attack counts
 
-1. **What:** For each side, count how many enemy pieces of each type (minor/rook/queen) are attacked by (a) your pawns, (b) your minors, (c) your rooks. Plus: hanging pieces (attacked, undefended), and safe pawn pushes that attack pieces. Multiply each count by a tuned weight. This is a **piece-coordination term** — it prices *who attacks what*, not just where pieces stand.
-2. **Source:** Voraxis `src/evaluate.cpp` (threats loop, ~line 1010–1060) + `src/eval_params.h` (tuned weights). Independently present in MinimalChessEngine (`MobilityValues[13][6]` attack-target table) and Rust-In-Pieces (`threat_*` config fields).
+1. **What:** For each side, count how many enemy pieces of each type (minor/rook/queen) are attacked by (a) your pawns, (b) your minors, (c) your rooks. Plus: hanging pieces (attacked, undefended), and safe pawn pushes that attack pieces. Multiply each count by a published parameter value. This is a **piece-coordination term** — it prices *who attacks what*, not just where pieces stand.
+2. **Source:** Voraxis `src/evaluate.cpp` (threats loop, ~line 1010–1060) + `src/eval_params.h` (published parameter values). Independently present in MinimalChessEngine (`MobilityValues[13][6]` attack-target table) and Rust-In-Pieces (`threat_*` config fields).
    - https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/evaluate.cpp
    - https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/eval_params.h
    - https://github.com/lithander/MinimalChessEngine/blob/master/MinimalChess/Evaluation.cs
-3. **Typical weights (Voraxis Texel-tuned):**
+3. **Published parameter values (Voraxis — foreign-scale, self-reported):**
 
    | threat | mg | eg |
    |---|---|---|
@@ -105,7 +105,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
      https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/evaluate.cpp
    - Rust-In-Pieces `src/config.rs` (`king_safety_safe_{knight,bishop,rook,queen}_check_{mg,eg}`):
      https://github.com/tam137/Rust-In-Pieces/blob/master/src/config.rs
-3. **Typical weights (Inanis tuned, mg by count 0..7):**
+3. **Published parameter values (Inanis — foreign-scale, self-reported), mg by count 0..7:**
    - knight safe checks: {−118, −75, −34, −40, +7, 0, 0, 0}
    - bishop safe checks: {−88, −85, −54, 0, 0, 0, 0, 0}
    - rook safe checks: {−118, −70, −48, −32, +17, 0, 0, 0}
@@ -119,15 +119,15 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 ### Idea 3 — Blocked/blockaded passed-pawn penalty (the negative term E5-a lacked)
 
-1. **What:** A passed pawn whose stop square (the square directly ahead) is **occupied by any piece** or **controlled by an enemy piece** is blockaded and should lose most of its rank bonus — in the endgame it can be *worse than useless* (it blocks your own king). Voraxis tuned the EG blockaded table **negative**: {0, +3, −4, −7, −11, −5, −26, 0} by rank. rusty-rival has `BLOCKED_PASSED_PAWN_PENALTY = −54` (passer on 7th whose promotion square is guarded by the enemy king) and `KNIGHT_BLOCKADE_PENALTY = −51` (enemy knight controls any square on the passer's path). E5-a paid the full rank bonus to blocked passers — this is the missing negative term that may explain part of its failure.
+1. **What:** A passed pawn whose stop square (the square directly ahead) is **occupied by any piece** or **controlled by an enemy piece** is blockaded and should lose most of its rank bonus — in the endgame it can be *worse than useless* (it blocks your own king). Voraxis published the EG blockaded table **negative**: {0, +3, −4, −7, −11, −5, −26, 0} by rank. rusty-rival has `BLOCKED_PASSED_PAWN_PENALTY = −54` (passer on 7th whose promotion square is guarded by the enemy king) and `KNIGHT_BLOCKADE_PENALTY = −51` (enemy knight controls any square on the passer's path). E5-a paid the full rank bonus to blocked passers — this is the missing negative term that may explain part of its failure.
 2. **Sources:**
    - Voraxis `src/eval_params.h` (`PASSED_BLOCKADED_MG/EG`, `PASSED_FREE_MG/EG`) + `src/evaluate.cpp` (stop-square blocker check, ~line 950):
      https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/eval_params.h
    - rusty-rival `src/evaluate.rs` (`blocked_passed_pawn_penalty`, `knight_blockade_penalty`) + `src/engine_constants.rs` (`BLOCKED_PASSED_PAWN_PENALTY=54`, `KNIGHT_BLOCKADE_PENALTY=51`):
      https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-3. **Typical weights:** Voraxis EG blockaded by rank {0,+3,−4,−7,−11,−5,−26,0}; rusty-rival flat −54 (king guards promo square) / −51 (knight controls path). Voraxis also has `PASSED_FREE` (clear path, no enemy control of stop square) as a separate *positive* table — the free/blockaded split is the key structural insight.
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** Voraxis EG blockaded by rank {0,+3,−4,−7,−11,−5,−26,0}; rusty-rival flat −54 (king guards promo square) / −51 (knight controls path). Voraxis also has `PASSED_FREE` (clear path, no enemy control of stop square) as a separate *positive* table — the free/blockaded split is the key structural insight.
 4. **Complexity on 64-array:** **Low.** For each passer (already detected by E5-a's logic): read the stop square from the array (O(1)), check enemy attack on it (one short ray scan or pawn-attack lookup). The knight-blockade variant needs the enemy knight attack map (fixed-offset table lookup per enemy knight).
-5. **How to measure:** `static_mae_dev` on the **endgame bucket** (<10 pieces, current MAE 158.8) — blockaded passers are an endgame phenomenon. Specifically extract a "blocked passer" sub-bucket from dev sample by FEN analysis. Guard: ensure genuine unstoppable passers (E5-a's rule-of-the-square gene) are NOT penalized — the unstoppable check must take precedence. `search_mae_200ms`.
+5. **How to measure:** `static_mae_dev` on the **endgame bucket** (<10 pieces, current MAE 158.4) — blockaded passers are an endgame phenomenon. Specifically extract a "blocked passer" sub-bucket from dev sample by FEN analysis. Guard: ensure genuine unstoppable passers (E5-a's rule-of-the-square gene) are NOT penalized — the unstoppable check must take precedence. `search_mae_200ms`.
 
 ---
 
@@ -137,7 +137,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 2. **Source:** Rust-In-Pieces `src/config.rs` (`endgame_scale_pawn_ending: 182`, comment: "Percent of the evaluation in a pure pawn ending; above 100 the side ahead counts for more") + `src/eval_service.rs` (`scale_class`):
    https://github.com/tam137/Rust-In-Pieces/blob/master/src/config.rs
    https://github.com/tam137/Rust-In-Pieces/blob/master/src/eval_service.rs
-3. **Typical weights:** 182% (RIP SPSA-tuned). Also `endgame_scale_drawish = 4%` (scale to 4% when ahead with no pawns by ≤ a minor piece — the drawish counterpart, already covered by E5-b's signature approach but with a different gate).
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** 182% (RIP published, self-reported). Also `endgame_scale_drawish = 4%` (scale to 4% when ahead with no pawns by ≤ a minor piece — the drawish counterpart, already covered by E5-b's signature approach but with a different gate).
 4. **Complexity on 64-array:** **Low.** Material census (already built for E5-b's `SideCensus`): if no non-pawn material on either side → multiply score by 182/128 (or 182/100). One integer multiply. Mirror-symmetric by construction.
 5. **How to measure:** `static_mae_dev` on a **pawn-ending sub-bucket** (K+P only positions extracted from dev sample by material signature). The lichess labels there are TB-backed and should reflect the true decisiveness. Guard: mirror symmetry (scale must be color-agnostic); ensure the scale doesn't push scores into the mate band (clamp, see honorable mention #5). `search_mae_200ms` on pawn-ending positions. This is a one-line experiment with a clear pre-registered target.
 
@@ -153,7 +153,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
      https://github.com/PGG106/Alexandria/blob/main/src/eval.h
    - lemonate `src/search/eval_scale.rs` + `src/search/params.rs` (`MAT_SCALE_BASE=700`, `MAT_SCALE_NPM_DIV=32`, `MAT_SCALE_PAWN=8`):
      https://github.com/Toby-Faucher/lemonate/blob/main/src/search/eval_scale.rs
-3. **Typical weights:** Alexandria: `(22400 + mat)/32` out of 1024 (at starting material ~62000 cp using their values, scale ≈ 2.6; at bare kings, scale ≈ 0.7). lemonate: `(700 + npm/32 + 8*pawns)` out of 1024 (at start: npm=6200, pawns=16 → scale ≈ 1.02; at KRK: npm=1000, pawns=0 → scale ≈ 0.72).
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** Alexandria: `(22400 + mat)/32` out of 1024 (at starting material ~62000 cp using their values, scale ≈ 2.6; at bare kings, scale ≈ 0.7). lemonate: `(700 + npm/32 + 8*pawns)` out of 1024 (at start: npm=6200, pawns=16 → scale ≈ 1.02; at KRK: npm=1000, pawns=0 → scale ≈ 0.72).
 4. **Complexity on 64-array:** **Low.** One material sum (already computed for `game_phase`) + one integer multiply-divide on the final score. Mirror-symmetric (scale depends on total material, same for both colors). Monotone in score (scale ≥ 0).
 5. **How to measure:** `static_mae_dev` full + per-bucket. The effect should be largest in the **endgame bucket** (thin material → smaller scale → scores pulled toward zero → lower MAE if labels are also small-magnitude there). Watch the **decisive bucket** carefully — if labels stay large-magnitude in decisive endgames, scaling down hurts. Pre-register both directions. `search_mae_200ms`. Note: this is distinct from E5-b's signature scales (which are binary pattern matches) — this is a continuous function of material quantity.
 
@@ -170,7 +170,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
      https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/eval_params.h
    - Inanis `src/evaluation/pawns.rs` (`chained_pawns`) + `src/evaluation/params.rs` (`CHAINED_PAWN[8]`):
      https://github.com/Tearth/Inanis/blob/master/src/evaluation/pawns.rs
-3. **Typical weights (Voraxis Texel-tuned):**
+3. **Published parameter values (Voraxis — foreign-scale, self-reported):**
    - PHALANX mg {0,4,3,9,11,3,0,0} / eg {0,−3,−3,4,24,10,0,0} (by rank)
    - CONNECTED mg {0,0,10,6,13,17,2,0} / eg {0,0,5,−6,6,19,−2,0}
    - Inanis CHAINED_PAWN mg {0,10,19,26,32,40,44,0} / eg {1,8,18,32,49,62,42,0} (by count)
@@ -184,7 +184,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 1. **What:** Count the number of squares a knight could move to that would simultaneously attack the enemy king and an enemy major piece (rook or queen) — i.e., one-move fork threats. Multiply by a small weight. This is a static eval term that prices *latent tactical threats* — exactly the kind of knowledge that separates deep-search labels from static eval in the decisive bucket.
 2. **Source:** rusty-rival `src/evaluate.rs` (`count_knight_fork_threats`, `is_knight_fork`) + `src/engine_constants.rs` (`KNIGHT_FORK_THREAT_SCORE = 5`):
    https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-3. **Typical weights:** +5 cp per fork threat square (rusty-rival, hand-set not SPSA-tuned — start conservative).
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** +5 cp per fork threat square (rusty-rival, hand-set by author, not fitted — start conservative).
 4. **Complexity on 64-array:** **Low.** Precompute (or compute once per eval) the knight-attack table for all 64 squares as fixed-offset lists. For each friendly knight, for each of its ≤8 attack squares, compute the knight attacks *from* that square (another table lookup), check if the enemy king square and any enemy rook/queen square are both in the attack set. ~8×8 = 64 table lookups per knight worst case; typical case much less. No ray scans needed.
 5. **How to measure:** `static_mae_dev` on the **decisive bucket** (|label|≥300) — fork threats are tactical and should correlate with large-magnitude labels. Also extract a "knight fork available" sub-bucket. `search_mae_200ms`. Risk: the term may be mostly noise at static-eval depth (the fork can be parried); pre-register a small bar and be ready to reject.
 
@@ -192,11 +192,11 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 ### Idea 8 — Candidate passed pawn (passer-to-be via lever)
 
-1. **What:** A pawn that is not currently passed but would become passed if a single lever exchange happens (e.g., your pawn on e5, enemy pawn on d5 and f5 — if either is exchanged, e5 becomes passed). Price this potential. The ICCA scout #9 name-dropped "candidate passer" in the taxonomy but gave no weights or implementation; Voraxis has **Texel-tuned weights**.
+1. **What:** A pawn that is not currently passed but would become passed if a single lever exchange happens (e.g., your pawn on e5, enemy pawn on d5 and f5 — if either is exchanged, e5 becomes passed). Price this potential. The ICCA scout #9 name-dropped "candidate passer" in the taxonomy but gave no weights or implementation; Voraxis has **published parameter values**.
 2. **Source:** Voraxis `src/eval_params.h` (`CANDIDATE_PASSED_MG/EG[8]`) + `src/evaluate.cpp` (`candidateBB` computation, ~line 172–240):
    https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/eval_params.h
    https://github.com/Yagya-Jha/Voraxis/blob/feat/classical-3000-phase1/src/evaluate.cpp
-3. **Typical weights (Voraxis Texel-tuned):** mg {0,−2,0,8,12,2,0,0} / eg {0,−3,0,9,18,5,0,0} by rank. (Small values — candidate passers are worth less than actual passers, as expected.)
+3. **Published parameter values (Voraxis — foreign-scale, self-reported):** mg {0,−2,0,8,12,2,0,0} / eg {0,−3,0,9,18,5,0,0} by rank. (Small values — candidate passers are worth less than actual passers, as expected.)
 4. **Complexity on 64-array:** **Low–Medium.** For each pawn, check if exactly one enemy pawn on an adjacent file blocks its passer status; if removing that one pawn would make it passed, it's a candidate. Per-pawn neighbor-file scan (same loop as E5-a's passer detection).
 5. **How to measure:** `static_mae_dev` on pawn-heavy + endgame buckets. Small expected effect (weights are small); batch with idea #6 (connected/phalanx) as one "pawn structure beyond doubled/isolated" experiment. `search_mae_200ms`.
 
@@ -207,9 +207,9 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 1. **What:** E2-a merged a flat +40 bishop pair bonus. rusty-rival scales it by how few pawns remain: `bishop_pair_bonus = VALUE_BISHOP_PAIR + (8 − pawn_count) × VALUE_BISHOP_PAIR_FEWER_PAWNS_BONUS`. Rationale (Kaufman): the bishop pair's value comes from open diagonals; fewer pawns → more open board → pair is worth more. This is a cheap continuous refinement of an already-merged term.
 2. **Source:** rusty-rival `src/evaluate.rs` (`bishop_pair_bonus`) + `src/engine_constants.rs` (`VALUE_BISHOP_PAIR=5`, `VALUE_BISHOP_PAIR_FEWER_PAWNS_BONUS=4`):
    https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-3. **Typical weights:** base +5, plus +4 per missing pawn (rusty-rival values are in their internal scale where pawn≈175; normalize: roughly +30 base + ~20 per missing pawn in morue's centipawn scale — **re-derive from morue's own tuning**, don't copy raw). ProtyV2's Texel-tuned bishop pair: mg=13, eg=120 — the *endgame* value is ~10× the middlegame value, consistent with the fewer-pawns mechanism.
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** base +5, plus +4 per missing pawn (rusty-rival values are in their internal scale where pawn≈175; normalize: roughly +30 base + ~20 per missing pawn in morue's centipawn scale — **re-derive from morue's own measurement panel**, don't copy raw). ProtyV2's published bishop pair values: mg=13, eg=120 — the *endgame* value is ~10× the middlegame value, consistent with the fewer-pawns mechanism.
 4. **Complexity on 64-array:** **Low.** Already count bishops (E2-a); add a pawn count (already computed for `game_phase`). One multiply-add.
-5. **How to measure:** `static_mae_dev` full + per-bucket. The change is a refinement of an existing term — expect small effect (0.1–0.3%). The interesting signal is the **mg/eg split**: ProtyV2's tuned eg=120 vs mg=13 suggests morue's flat +40 may be mispriced in *both* phases. Consider a tapered bishop pair (mg/eg split) as the experiment variable rather than the pawn-count scaling — simpler, same direction.
+5. **How to measure:** `static_mae_dev` full + per-bucket. The change is a refinement of an existing term — expect small effect (0.1–0.3%). The interesting signal is the **mg/eg split**: ProtyV2's published eg=120 vs mg=13 suggests morue's flat +40 may be mispriced in *both* phases. Consider a tapered bishop pair (mg/eg split) as the experiment variable rather than the pawn-count scaling — simpler, same direction.
 
 ---
 
@@ -218,7 +218,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 1. **What:** Instead of a generic "missing shield pawn" penalty (E2-b, failed), score **specific named pawn-structure patterns** around the castled king. rusty-rival encodes 7 patterns (A–G) as exact pawn bitmasks with individual bonuses — e.g., pattern A (f2,g2,h2 all present + rook on f1) = +30; pattern E (specific f/g/h configuration) = +17. The patterns capture *which* shield structures are actually safe, not just *how many* pawns are present.
 2. **Source:** rusty-rival `src/evaluate.rs` (`white_king_early_safety`, `black_king_early_safety` — the `contains_all_bits` pattern chain with comments A–G):
    https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-3. **Typical weights:** A=+30, B=+20, C−=+5, C+=+10 (with bishop on specific square), D=+12, E=+17, F=+7 (rusty-rival, hand-set). Plus +5 per shield pawn on the back rank.
+3. **Published parameter values (foreign-scale, self-reported; re-derive before use):** A=+30, B=+20, C−=+5, C+=+10 (with bishop on specific square), D=+12, E=+17, F=+7 (rusty-rival, hand-set). Plus +5 per shield pawn on the back rank.
 4. **Complexity on 64-array:** **Low.** Each pattern is a handful of array reads at fixed squares relative to the king square. On a mailbox board this is *simpler* than on bitboards (no mask constants needed — just read `board.pieces[sq]` at ~6 squares). Gate on king being on its castled square (g1/c1/g8/c8).
 5. **How to measure:** `static_mae_dev` on middlegame buckets (≥20 pieces, 10–19 pieces). E2-b's generic shield failed; the hypothesis here is that *pattern-specific* bonuses succeed where generic counts failed because they don't penalize acceptable structures (e.g., the f-pawn advanced one square with g/h intact is fine — pattern D — but a generic "advanced shield pawn" penalty would flag it). `search_mae_200ms`. Pre-register small bars.
 
@@ -226,15 +226,15 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 ## 4. Honorable mentions (found, lower priority / caveats)
 
-1. **50-move clock eval scaling** — Alexandria `adjustEval`: `eval × (200 − halfmove_clock)/200`; lemonate PR #155: `eval × (200 − halfmove)/200`. **CAVEAT: lemonate's SPRT failed (−2.0 ± 8.0 Elo, no gain)** — but that was an NNUE engine; morue is HCE and SF had this in the HCE era (talkchess t=85633). Nearly free to implement (one multiply at eval exit, gated on halfmove clock). Worth a cheap test with pre-registered small bars, but the external evidence is negative. Sources: https://github.com/PGG106/Alexandria/blob/main/src/eval.h · https://github.com/Toby-Faucher/lemonate/pull/155 · https://talkchess.com/viewtopic.php?t=85633
-2. **Texel tuning on human game results (WDL) instead of engine eval labels** — ProtyV2 tunes on TWIC+PGN Mentor human elite games (GM/IM titles) using game results as the signal, *no engine labels at all*. E6-b tunes on lichess cloud-eval cp labels. Different signal, different bias. Requires a human-games dataset (infrastructure cost). Source: https://github.com/MixeryMods/ProtyV2 (README + `src/tuned.rs` header comment + `tools/train_v2.py`)
+1. **50-move clock eval scaling** — Alexandria `adjustEval`: `eval × (200 − halfmove_clock)/200`; lemonate PR #155: `eval × (200 − halfmove)/200`. **CAVEAT: lemonate's self-reported SPRT was negative (author-reported, not independently verified)** — but that was an NNUE engine; morue is HCE and SF had this in the HCE era (talkchess t=85633). Nearly free to implement (one multiply at eval exit, gated on halfmove clock). Worth a cheap test with pre-registered small bars, but the external evidence is negative. Sources: https://github.com/PGG106/Alexandria/blob/main/src/eval.h · https://github.com/Toby-Faucher/lemonate/pull/155 · https://talkchess.com/viewtopic.php?t=85633
+2. **Fitting on human game results (WDL) instead of engine eval labels** — ProtyV2 fits on TWIC+PGN Mentor human elite games (GM/IM titles) using game results as the signal, *no engine labels at all*. E6-b tunes on lichess cloud-eval cp labels. Different signal, different bias. Requires a human-games dataset (infrastructure cost). Source: https://github.com/MixeryMods/ProtyV2 (README + `src/tuned.rs` header comment + `tools/train_v2.py`)
 3. **Hanging-piece penalty with mating-net suppression** — coeus: don't penalize an undefended attacked piece if it attacks the enemy king ring and the enemy king has ≤1 safe escape square (it's part of a mating net, not actually hanging). Novel refinement of the standard hanging-piece term. Source: https://github.com/coeusyk/chess-engine (Evaluator.java `hangingPenalty`, issue #138)
 4. **Pieces attacked by pawn with few retreats** — coeus `countPiecesAtkByPawnWithFewRetreats`: count enemy pieces attacked by your pawns that have ≤1 safe retreat square (near-trapped). More precise than a flat "pawn attacks piece" bonus. Source: https://github.com/coeusyk/chess-engine (Evaluator.java)
 5. **Eval clamping to avoid mate-band TT collision** — rusty-rival `clamp_to_eval_band` and Alexandria `std::clamp(eval, -MATE_FOUND+1, MATE_FOUND-1)`: clamp the static eval so it can never enter the mate-score band, because the TT reinterprets |score| > MATE_START as a mate distance. A correctness bug class worth a regression test in morue. Sources: https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs · https://github.com/PGG106/Alexandria/blob/main/src/eval.h
 6. **Queen on open/semi-open file** — maiolica: queen open +5, semi-open +3 (rare term; most engines only score rooks on open files). Cheap to add alongside any rook-file work. Source: https://github.com/Timdpr/maiolica/blob/master/src/evaluate.cpp
 7. **Q vs N+pawns imbalance compensation** — rusty-rival `material_imbalance.rs`: when one side has Q and the other has N+pawns (no rooks/bishops), bonus for the knight side (the queen struggles against fork threats and pawn mass). Very specific signature; E5-b's signature-scale framework could host it. Source: https://github.com/chris-moreton/rusty-rival/blob/master/src/material_imbalance.rs
 8. **Trade bonus (continuous form)** — rusty-rival `trade_bonus`: bonus for the side ahead proportional to material already traded off (`pieces_traded × 3cp/100`), with exceptions for Q-vs-N+pawns and minor-vs-pawns endgames. The ICCA scout #4 mentioned the Chess 4.5 hashing approach; this is a different (continuous, no hash needed) mechanism. Source: https://github.com/chris-moreton/rusty-rival/blob/master/src/evaluate.rs
-9. **King opposition as a static term** — Rust-In-Pieces `king_opposition_bonus = 12`: direct opposition (kings at distance 2 on same file/rank/diagonal) scored as a small bonus in pawn endings. The E4 survey §1.17 assessed opposition as "low value as a static term" — RIP's tuned +12 suggests it's worth a second look at small weight. Source: https://github.com/tam137/Rust-In-Pieces/blob/master/src/config.rs
+9. **King opposition as a static term** — Rust-In-Pieces `king_opposition_bonus = 12`: direct opposition (kings at distance 2 on same file/rank/diagonal) scored as a small bonus in pawn endings. The E4 survey §1.17 assessed opposition as "low value as a static term" — RIP's published +12 suggests it's worth a second look at small weight. Source: https://github.com/tam137/Rust-In-Pieces/blob/master/src/config.rs
 10. **Eval improvement methodology: orthogonality/collinearity checklist** — Rust-In-Pieces `skills/eval_improvement_procedure.md`: before adding a term, check it doesn't collinearly overlap existing terms (SPSA weights fight each other otherwise); every new term gets mg+eg params; performance budget per term. Directly applicable to morue's HL workflow — the E1-H2 passer failure (residuals flip sign by subset) is exactly the collinearity symptom this checklist warns about. Source: https://github.com/tam137/Rust-In-Pieces/blob/master/skills/eval_improvement_procedure.md
 11. **PackedEval single-i32 tapered accumulation** — Inanis stores mg in low 16 bits and eg in high 16 bits of one i32; tapered terms accumulate with a single integer add, and the taper is one multiply-shift at the end. Implementation technique, not an eval term — relevant only if eval speed becomes a concern (morue is eval-limited, not speed-limited; deprioritized). Source: https://github.com/Tearth/Inanis/blob/master/src/evaluation/mod.rs
 12. **Pawn hash with direct-mapped cache** — ProtyV2 (2^14 entries keyed by both pawn bitboards), wompbreaker (2^16), coeus (64K entries, 16B/entry packed mg+eg+connected). Speed-side; morue's finding is that node savings don't convert to strength, so deprioritized unless eval cost becomes measurable. Sources: ProtyV2 `src/eval.rs` (`pawn_feature_diffs`), wompbreaker `src/eval/classical.cpp` (`PAWN_CACHE_SIZE`)
@@ -243,7 +243,7 @@ Measurement mapping uses morue's canonical panel (`METRICS.md`): `static_mae_dev
 
 ## 5. Tuned-weights reference table (from this round's sources)
 
-All values as published in the source repos. Normalize to morue's centipawn scale before use — do not copy raw (different engines use different internal scales).
+All values are published foreign-scale / self-reported parameters from external projects. Normalize to morue's centipawn scale before use — re-derive or re-tune against morue's own panel; do not copy raw (different engines use different internal scales). Some source repos are no-license (all-rights-reserved); values are cited as ideas, not code.
 
 | Term | Engine | mg | eg | Source |
 |---|---|---|---|---|
@@ -303,9 +303,9 @@ All values as published in the source repos. Normalize to morue's centipawn scal
 | 50-move damping | Alexandria/lemonate | ×(200−clock)/200 | — | `eval.h` / PR #155 |
 
 **Cross-engine patterns worth noting:**
-- **Passed pawns are worth dramatically more in the endgame** across all four tuned engines (ProtyV2 eg up to +192, RIP eg up to +450, Voraxis eg up to +109, wompbreaker eg up to +178 vs mg up to +92). morue's E5-a used Fruit's mg +10..70 / eg +20..140 — the tuned engines suggest even *higher* eg values.
+- **Passed pawns are worth dramatically more in the endgame** across all four engines with published values (ProtyV2 eg up to +192, RIP eg up to +450, Voraxis eg up to +109, wompbreaker eg up to +178 vs mg up to +92). morue's E5-a used Fruit's mg +10..70 / eg +20..140 — the published values suggest even *higher* eg values.
 - **Low-rank passers can be net-negative in the middlegame** (ProtyV2 mg −5/−15/−7 for ranks 2–4; RIP mg −11/−22/−15). A passer on rank 2–3 in the middlegame may be a target, not an asset. E1-H2's flat table had all-non-negative values.
-- **Doubled pawns: worse in MG than EG** (ProtyV2 mg −55 vs eg −7) — opposite of the classic "larger in eg" assumption in E4 §1.3.
+- **Doubled pawn mg/eg split is inconsistent across engines** — ProtyV2 publishes mg −55 / eg −7 (MG worse), while Voraxis publishes mg −8 / eg −16 and wompbreaker publishes mg −10 / eg −24 (both EG worse). No cross-engine consensus; do not generalize. Re-derive from morue's own panel.
 - **Bishop pair: dramatically higher in EG** (ProtyV2 mg +13 vs eg +120) — supports idea #9's tapered refinement.
 
 ---
