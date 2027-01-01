@@ -2,7 +2,7 @@
 
 **Mission:** re-scout `https://computer-chess.org/doku.php` and linked primary sources for novel, practical ideas not already covered by local scout documents (icca-scout.md, scout2.md, scout3.md, scout3-cards.md, e4-research-eval.md, e4-research-search.md).
 **Focus:** endgame evaluation, heuristic learning, cheap search improvements for a zero-dep offset-board Rust engine (morue).
-**Constraints:** ideas only, never copy AGPL or no-license code; no engine edits; no CPU experiments. Math paraphrase with attribution and license status only.
+**Constraints:** ideas only, never copy AGPL or no-license code; no engine edits; no CPU experiments. Short attributed prose quotes and math paraphrase with attribution and license status only; no code reproduced.
 **Method:** read-only web fetches. This file is the only write.
 **Date:** 2027-01-01. All URLs verified fetchable during this session unless marked otherwise.
 
@@ -25,7 +25,7 @@
 | `computer_chess:wiki:lists:egtbs_list` | Bitbase/EGTB ecosystem | Not re-fetched this session; round-1 content relied upon | Covered (icca-scout Idea 1) |
 | `computer_chess:wiki:download:epd_contents` | EPD test-suite catalog | Not re-fetched this session; round-1 content relied upon | Covered (icca-scout §5) |
 | `computer_chess:wiki:lists:chess_engine_list` | Pure download directory, no eval comments | Fetched this session | Nothing of value |
-| `winboard:faq:part_c` | Transposition table sizing formulas | Fetched this session; content confirmed as TT-sizing discussion, not eval | Nothing eval-related |
+| `winboard:faq:part_c` | Transposition table sizing formulas | Fetched this session; content confirmed as TT-sizing discussion, not eval. **CAUTION:** Winboard FAQ part_C content is inconsistent across sources (different FAQ versions/mirrors disagree on TT sizing recommendations); not relied on for any proposal in this report | Nothing eval-related |
 | `winboard:faq:part_d` | Engine-specific GUI problems | Fetched this session; content confirmed as GUI/troubleshooting | Nothing eval-related |
 | `links` | DokuWiki advocacy page | Fetched this session | Nothing of value |
 
@@ -47,7 +47,7 @@
 **Mechanism:** An interaction term — a doubled (or tripled) pawn that is **also blocked** (stop square occupied) receives an additional penalty beyond the flat doubled-pawn penalty. The e4 survey (§1.3) covers doubled/isolated/backward as independent flat terms; no scout doc covers the conditional extra penalty when doubled × blocked co-occur. The rationale: a blocked doubled pawn is strictly worse than either condition alone — it cannot advance, cannot be defended by its twin, and obstructs the file for own pieces.
 
 **Prior art (related but distinct):**
-- scout2 Idea 3: blocked/blockaded **passed-pawn** penalty (Voraxis/rory-rival) — different pawn class (passers, not doubled pawns)
+- scout2 Idea 3: blocked/blockaded **passed-pawn** penalty (Voraxis/rusty-rival) — different pawn class (passers, not doubled pawns)
 - e4 §1.19: blockage detection (ram-fence structures) — structure-level, not per-pawn interaction
 - scout3 Card 7: permanently blocked position recognition (flood-fill) — position-level, not per-pawn interaction
 
@@ -153,7 +153,7 @@ This is a **novel signature set** not covered by E5-b's drawish scales. E5-b sca
 
 5. **Search-invisibility decomposition:** as with E5-b MINOR-1, decompose any equal-bucket MAE improvement by signature — rule-based-draw positions (search-invisible, metric-only) vs search-visible signatures. If the target is met mostly via the former, the term adds no playing strength.
 
-6. **Search-level interaction check:** verify no adverse interaction with existing search-level draw detection. morue's search already calls `is_draw(board, path)` (src/search.rs:471) which checks `board.has_insufficient_material()` (minors ≤ 1, no pawns/rooks/queens). The eval-level recognizer must not conflict with or silently duplicate search-level draw knowledge — document which layer owns each signature, and verify that eval-level zeroing does not cause search to miss wins that `has_insufficient_material` correctly identifies as drawn (or vice versa).
+6. **Search-level interaction check:** verify no adverse interaction with existing search-level draw detection. morue's search already calls `is_draw(board, path)` (src/search.rs:471) which checks `board.has_insufficient_material()` (minors ≤ 1, no pawns/rooks/queens). Layer ownership must be explicit: search-level `is_draw`/`has_insufficient_material` owns the signatures it already covers (lone minor vs bare king, etc.); any new eval-level recognizer owns only signatures not already handled at search level. No conflict in either direction: (a) eval-level zeroing must not cause search to miss wins that `has_insufficient_material` correctly identifies as drawn — verify the eval recognizer's zero-set is a subset of positions the search already scores as drawn; (b) search-level draw detection must not override eval-level scores in positions where the eval recognizer correctly identifies a win — verify the two layers agree on every signature in the overlap set. Document which layer owns each signature and probe both directions with counterexample FENs.
 
 ---
 
