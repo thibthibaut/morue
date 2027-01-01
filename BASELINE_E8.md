@@ -1,283 +1,385 @@
-# BASELINE E8 — loss-driven heuristic batch (pre-registration, rev 3)
+# BASELINE E8 — loss-driven heuristic batch (pre-registration, rev 4)
 
 Date: 2027-01-01. Reference base: origin/main @ 4546630. Idea source:
 `ANALYSIS.md` + `analysis/` + `games/` (PR #11) — 24-game morue vs SF19
 loss study with per-loss critical-ply analysis and a 230-position static
-eval comparison. **Rev 2** incorporated E5-a2/E5-a3 failures, the
-offline blocked-passer zeroing miss, scout rounds 2–3, and research-search.
-**Rev 3** (this revision) incorporates the master's reproduction result:
-the depth-8 no-bestmove anomaly is **NOT REPRODUCED** on the same binary
-hash — the P0 blocker is removed and replaced by a watch note
-(`analysis/bench/ANOMALIES.md` rev 3, reproduction artifacts in
-`analysis/bench/repro/`).
+eval comparison. **Rev 4** applies research-eval's amended E8 review
+(`experiments/e4/e4-research-eval.md`) on top of rev 3: duplicate genes
+removed (E2-b pawn shield, E2-d/E7-T1 flat rook open-file/7th-rank,
+E7-T3 enemy-Q-proximity overlap), Card C trade-down promoted with
+paraphrased math and draw-signature guards, threat matrix added from
+research-eval §1.20, E8-c′ demoted to last, and an explicit FRESH
+pre-registered holdout requirement added (PR #12 / A7 does not admit
+E8). Rev history: rev 2 = E5-a2/a3 failures + scout de-dup; rev 3 =
+depth-8 anomaly NOT REPRODUCED (blocker removed, watch note kept).
 
-**Naming caution:** E8-a/b/c implement ANALYSIS.md hypotheses H1/H2/H3
-(loss-driven, 2027-01-01). They are NOT E1's H1/H2/H3 (tapered king /
-passed pawn / bishop pair, all REJECT 2026-12-31).
+**Naming caution:** E8 cards implement ANALYSIS.md hypotheses
+(loss-driven, 2027-01-01), not E1's rejected H1/H2/H3 genes.
 
 **Acceptance rule (fixed, all cards):** H1-style rule (BASELINE_E3.md §3)
 + canonical panel (METRICS.md) + E5-style static bands (full dev within
-+0.5%, no bucket regresses >+2%) + A6 (sealed heldout primary; winrate
-gate + fixed-depth A/B before merge). Screens by main agent on pookie;
-implementers local only.
++0.5%, no bucket regresses >+2%) + A6 (sealed heldout primary for tuned
+weights; winrate gate + fixed-depth A/B before merge) + the FRESH
+HOLDOUT requirement below. Screens by main agent on pookie; implementers
+local only.
 
 ---
 
-## P0 — watch note (rev 3: anomaly NOT REPRODUCED; blocker removed)
+## P0 — watch note (rev 3 status, kept unchanged in rev 4)
 
-Rev 2 elevated the depth-8 no-bestmove observation
-(`analysis/bench/ANOMALIES.md`) to a correctness blocker for all E8
-strength screens. **Rev 3 removes that blocker:** the master reproduced
-the exact FEN at depth 8 on the same binary (sha256
-`ddb9027fc73b8d7ddbd6f164ac690620452fa44687acbedc3456223956e89f1c`,
-matching this benchmark's recorded `morue_sha256`) — raw UCI with both
-`go depth 8` and `go depth 8 movetime 300000` returned
-`info depth 8 score cp -20 nodes 6368503` + `bestmove b3c4`, and the
-current `tools/loss_bench.py` passed twice deterministically (19.56s,
-`morue_error: null`, stderr empty, `capped: false`). Artifacts and
-hashes: `analysis/bench/repro/` + `analysis/bench/ANOMALIES.md` rev 3.
+The depth-8 no-bestmove observation is **NOT REPRODUCED** (master,
+2027-01-01, same binary sha256 `ddb9027f…e89f1c` = this benchmark's
+recorded `morue_sha256`; raw UCI both `go` variants → `bestmove b3c4`,
+−20cp, 6,368,503 nodes; current `tools/loss_bench.py` passed twice
+deterministically). Reclassified as a suspected original harness-or-load
+artifact; the old driver preserved neither returncode nor stderr.
+Stack-overflow hypothesis withdrawn as unconfirmed; **no stack fix is
+asserted as needed; E8 strength screens are not blocked.** Watch note
+kept: re-open only on recurrence with returncode/stderr evidence
+(driver now records `morue_error`, `morue_stderr_tail`,
+`morue_returncode`). Full record + reproduction artifacts with hashes:
+`analysis/bench/ANOMALIES.md` rev 3 and `analysis/bench/repro/`.
 
-**Standing down:** the anomaly is reclassified as a suspected original
-harness-or-load artifact (original run executed at load 82–87 with ~76
-concurrent sibling gate processes; the old driver preserved neither
-returncode nor stderr, so the cause is undeterminable retrospectively).
-The stack-overflow hypothesis is **withdrawn as unconfirmed**; no stack
-fix is asserted as needed. **E8 strength screens are not blocked.**
+---
 
-**Watch note (kept):** if a null-morue/no-bestmove row recurs in a
-future `loss_bench.py` run, re-open as a correctness issue — the current
-driver records `morue_error`, `morue_stderr_tail`, and `morue_returncode`
-(rev 3) so a recurrence comes with diagnosable evidence. Watch owner:
-analysis agent (this worktree), re-running
-`tools/loss_bench.py --fens analysis/critical_fens.txt --depths 4,6,8`
-under a CPU token when triggered by master. Reproduction owner for the
-original report: master agent (completed — NOT REPRODUCED); verification
-owner stands down unless a recurrence appears.
+## FRESH PRE-REGISTERED HOLDOUT — required before ANY E8 engine evaluation (rev 4)
 
-## Closed lines — do not repeat (rev 2)
+PR #12 / amendment A7 (`HELDOUT_PANEL_2027-01-01.md`, branch
+`master-hl`) pre-registers the one-shot sealed-holdout panel with a
+**fixed candidate set** — main-reference, e2c-revival, e6b-v2b,
+e6b2-pair29, e7-t2-only, e7-combo — and states: *"No other branch, gene,
+or variant is admitted to this panel"* and *"no new variant may be
+evaluated on this same sealed holdout. Any eval-changing follow-up …
+requires a freshly sampled, pre-registered holdout from previously
+unused lichess data before implementation/tuning."*
 
-- **Positive passed-pawn bonuses:** E5-a (screened), **E5-a2 and E5-a3
-  both FAILED** (user-reported, 2027-01-01; metrics.csv rows 82–83 were
-  still "pending" at last local read).
-- **Blocked-passer zeroing:** offline evaluation still **missed target**
-  (user-reported) — the clawback/zeroing variant of the passer line is
-  closed too.
-- **Blockade-aware passer tables** (scout2 idea #3, scout3 Card 3):
-  deprioritized pending new evidence; do not re-propose as E8.
-- E1 tapered king / bishop pair (REJECT), E3 LMR + aspiration
-  (NO-MERGE), E5-b OCB win guard (refuted).
+**E8 is not among the admitted candidates. Therefore, before ANY E8
+engine evaluation (static MAE screen, search MAE, or winrate gate):**
 
-## Relation to scout rounds 2–3 (read before implementing, rev 2)
+1. Draw a **FRESH holdout sample** from previously unused lichess data
+   (new reservoir seed per EXPERIMENTS.md split discipline; never
+   inspected during tuning).
+2. **Pre-register it before measurement**: fix the sample seed + md5,
+   verify zero dev/heldout FEN overlap (count only, never rows), fix
+   candidate commit hashes + binary hashes, and fix decision rules now —
+   the PR #12 / A7 panel pattern (`HELDOUT_PANEL_2027-01-01.md`).
+3. Only then run E8 screens against it. No gene shopping on any
+   holdout; failing a target or guard means REJECT/PARK for that exact
+   hash.
 
-`experiments/scout3.md` was produced **from this PR's ANALYSIS.md** and
-contains 8 cards plus implementation-ready Cards A/B/C (commit 6f8b421).
-De-dup rule: **one variant per gap per branch** — do not stack my card
-with a scout card covering the same mechanism.
-- E8-a (king safety) ≈ scout3 Cards 1+2 / 6f8b421 Card A (uncastled
-  center-ray + ray-battery, published rookie/zathras/Sirius weights).
-  Recommended vehicle: the scout3 implementation-ready variant; my loss
-  FENs remain the pre-registered diagnostics/targets.
-- E8-b (rook activity) ≈ scout3 Card 4 / 6f8b421 Card B (rook open-file
-  *targeting* attacks-king/queen) and Card 3's rook-behind-passer. My
-  variant is *positional activity* (open file / 7th rank / behind own
-  passer) — distinct mechanism, same gap; pick exactly one per branch.
-- E8-c′ (below) is **not covered** by scout rounds 2–3.
-- Optional candidate for master pre-registration (not carded here):
-  scout3 Card 5 / 6f8b421 Card C — Eden trade-down bonus, directly
-  targets game 2's conversion failure; scout3's own suggested order
-  puts it first.
+---
 
-## Batch rules
+## Batch rules (rev 4)
 
 - Each card on its OWN branch from origin/main @ 4546630; do NOT combine
-  cards in one branch; combination experiments are a separate later
-  pre-registration.
-- **Sealed heldout stays sealed** — no card may read, print, or tune
-  against it; main-agent spot-check only after dev-side gates pass.
+  cards in one branch; one variant per gap per branch (de-dup vs scout
+  rounds 2–3, see below).
+- **Sealed holdouts stay sealed** — the PR #12/A7 panel admits only its
+  fixed candidates; E8 uses the FRESH holdout above, never the A7 panel
+  and never the tuning dev sample for final numbers.
 - Eval hot path stays allocation-free (origin/main eb29114 philosophy):
-  stack-only, no new dynamic allocation in `evaluate()`.
+  stack-only, no new dynamic allocation in `evaluate()`; use
+  `first_piece_on_ray`-style ray walks, never heap-allocating
+  `attackers_to` (per `experiments/scout3-cards.md`).
 - Win-flip protection mandatory (E5-b lesson): no term may flatten a
   genuine win; every card carries explicit win-preservation pins.
-- Logs to `<worktree>/E8-LOG.md`; panel rows appended to
-  `experiments/metrics.csv` in the merge commit; exact pin values are
-  measured and recorded in the log BEFORE screening (E5-a-log practice).
+- Logs to `<worktree>/E8-LOG.md`; exact pin values measured and recorded
+  in the log BEFORE screening (E5-a-log practice); panel rows appended
+  to `experiments/metrics.csv` in the merge commit.
 - Diagnostics use `tools/loss_bench.py` (this PR): fixed-depth,
   fresh-process-per-search, contention-immune; dev diagnostic only.
+- Research-search re-read (rev 2, still operative): §11 check extensions
+  / qsearch quiet checks are net-negative and node-explosive — excluded
+  from E8; §15 search-efficiency top-8 invalidated by E3 NO-MERGE
+  verdicts — E8 stays eval-focused.
+
+## Closed lines — do not repeat (refreshed rev 4, with evidence)
+
+- **Pawn shield** — E2-b (missing=30, advanced=5, phase-tapered):
+  target FAIL (215.8 vs ≤211.0, sim-proven unreachable), reverted per
+  rule (EXPERIMENTS.md E2 table; experiments.jsonl E2-b). → removed
+  from Card A.
+- **Flat rook open/semi-open file** — E2-d (+25/+15): target FAIL
+  (216.0 vs ≤211.0; global min 214.5), reverted (experiments.jsonl
+  E2-d). → removed from Card B.
+- **Rook on 7th rank** — E7-T1 (+20mg/+40eg, Fruit): REVERT, "no gene
+  helps" (origin/e7 `E7-LOG.md` §T1). → removed from Card B.
+- **Enemy-piece proximity to king (tropism)** — E7-T3 king tropism
+  light (own N/B/R/Q near ENEMY king, Chebyshev 1–3, Q6/R3/N2/B2 ×
+  (4−d), cap 24cp, mg-only): KEPT at 2× gene but on HOLD (PR #8);
+  my former "enemy Q within Chebyshev 2 of own king" overlapped it →
+  removed from Card A.
+- **Positive passed-pawn bonuses** — E5-a (pookie fail), **E5-a2**
+  (full dev 140.1 = +1.1%, equal +2.05%, endgame 160.0 = +1.0%) and
+  **E5-a3** (142.0 = +2.5%, equal +4.5%, endgame 165.2 = +4.3%) both
+  FAIL all three pre-registered criteria (PR #15 local screen,
+  n=46,553; log `experiments/e5/e5a-variants-local-screen-log.md`).
+  4th independent negative after E1-H2 → line closed.
+- **Blocked-passer zeroing** — offline simulation of e5-a2 with blocked
+  passers zeroed reaches only endgame +0.36..+0.82 and full
+  139.35..139.61 — still outside target (PR #15). Blocked-passer
+  positions carry 40/78/67% of the e5-a/a2/a3 endgame regression, but
+  zeroing them does not recover it.
+- **Blockade-aware passer tables** — scout2 idea #3 / scout3 Card 3:
+  deprioritized with the passer line.
+- E1 tapered king / passed pawn / bishop pair (REJECT 2026-12-31);
+  E3 LMR + aspiration (NO-MERGE, combined n=240/arm dead neutral);
+  E5-b OCB win guard (refuted); scout3 Card 1 safe-check split and
+  Card 8 king-passer proximity (DEFERRED as duplicative,
+  `experiments/scout3-cards.md`); scout3 Card 7 blocked-position
+  flood-fill (REJECTED: excessive complexity / heap allocation).
+- Check extensions / qsearch quiet checks (research-search §11:
+  net-negative, node-explosive).
 
 ---
 
-## E8-a — King-safety term (ANALYSIS.md H1) — Priority P1
+## Card A — King ray/battery ONLY (was E8-a) — Priority 1
 
-**Evidence:** morue's king-safety signal is the tapered king PST (span
-~80cp MG) vs observed king-related static errors of 300–690cp. Game 0
-`rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7` (Ke1
-uncastled): morue static 0 vs SF -64; c4?? → -744 (swing 673cp); later
--150 vs SF -837 on `3b1r1k/5q1P/2Qp2r1/3Pp3/8/P5p1/2P4R/1K5R w - - 0 29`
-(morue's PST *rewards* Kb1 +30). Game 4
-`2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5` (black Kb5):
-morue -285 vs SF +286 (SF d20 finds Rab1! +974). Buckets: white-king-
-exposed +387 (n=5), queens-on +206 vs queenless -147, MG +229 vs EG -61.
-loss_bench: morue plays c2c4/f1d3 at d4–d8 vs SF e5h5/f1e2 — depth does
-not fix it.
+**Rev 4 scope cut:** pawn-shield gene REMOVED (E2-b duplicate, failed);
+enemy-Q-within-Chebyshev-2 REMOVED (E7-T3 tropism overlap). What
+remains is king-centric **ray/battery** penalties only — mechanistically
+distinct from E2-d's rook-centric flat file bonuses (those rewarded the
+rook's file; these penalize the *king's* exposure).
 
-**Proposed change (small):** `king_safety_score(board)` in `src/eval.rs`
-— missing shield pawns in front of king (−15cp each, max 3), semi-open
-file toward king with enemy R/Q (−20cp each, max 2), enemy queen within
-Chebyshev 2 of king (−30cp); phase-tapered (full ≥2400, linear to 0 at
-phase 0); per-side cap ±150cp; color-symmetric, stack-only.
-**Implementation vehicle (rev 2):** prefer the scout3/6f8b421 Card A
-variant (uncastled center-ray −35..−70 + ray-battery −90, published
-rookie/zathras weights) if the master prefers source-cited weights;
-either way exactly one variant per branch, with the FENs above as
-pre-registered diagnostics.
+**Evidence:** game 0 `rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7`
+(Ke1 uncastled, queens on): morue static 0 vs SF −64; c4?? opened lines
+toward the king → −744 (swing 673cp); later −150 vs SF −837 on
+`3b1r1k/5q1P/2Qp2r1/3Pp3/8/P5p1/2P4R/1K5R w - - 0 29` (morue's king
+PST rewards Kb1 +30). Game 4 `2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5`
+(black Kb5): morue −285 vs SF +286. loss_bench: morue c2c4/f1d3 at
+d4–d8 vs SF e5h5/f1e2 — depth does not fix it.
 
-**Target bucket:** dev slice "exposed-king middlegame" (queens on AND
-(either king ≤1 shield pawn in front OR king outside back two ranks)).
-Target: **slice static MAE −3%+**; full dev within +0.5%; no
-piece-count bucket regresses >+2%.
+**Proposed change (small):** `king_ray_danger(board)` in `src/eval.rs`,
+king-centric ray walks only (allocation-free, `first_piece_on_ray`
+pattern per `experiments/scout3-cards.md` Card A):
+1. **Center ray:** uncastled king on d/e file with an enemy R/Q on the
+   same open file with a clear ray to the king → large penalty
+   (rookie `CENTER_RAY` −70mg/−10eg class); semi-open variant smaller
+   (`CENTER_SEMI_RAY` −35/−5 class).
+2. **Ray battery:** enemy R/Q on an open file directly facing the king
+   (any file) → penalty (`RAY_BATTERY` −90/−15 class); adjacent file →
+   smaller (`FLANK_BATTERY` −30/−5 class).
+3. Phase gate (full in MG, tapered toward 0 in EG — rookie gates on
+   phase < 0.80–0.85; morue equivalent: taper by `game_phase` against
+   `KING_TAPER_CAP`), per-side cap, color-symmetric, stack-only.
+   Weights: use the published rookie flat per-file values as starting
+   pins (see `experiments/scout3-cards.md` Card A table); do **not**
+   copy zathras/Eden's exponential `−30 * 2^openFiles` (explicitly
+   rejected there as dominating).
 
-**Guards:** mirror-symmetry tests with card FENs; startpos eval
-unchanged; turn-independence; oracle suite unchanged; clippy clean;
-zero-alloc; win-flip pins (K+Q/K+R mate-in-1 keep mate-dominant
-scores); ±150cp cap unit-tested.
+**Target bucket:** dev slice "rayed king" (queens on AND enemy R/Q with
+a clear file ray to either king). Target: **slice static MAE −3%+**;
+full dev within +0.5%; no piece-count bucket regresses >+2%.
+
+**Guards:** mirror-symmetry tests with card FENs; startpos unchanged;
+turn-independence; oracle suite unchanged; clippy clean; zero-alloc;
+win-flip pins (mate-in-1 FENs keep mate-dominant scores); per-side cap
+unit-tested; kingless-FEN guard.
 
 **Falsification:** REJECT/revert if slice MAE improves <3%, full dev
 regresses >+0.5%, any bucket >+2%, slow-loop gate @200ms significant
-regression (z p<0.05 at 1800/2500/pooled), sealed-heldout spot-check
+regression (z p<0.05 at 1800/2500/pooled), fresh-holdout spot-check
 regresses, or any guard fails. Diagnostic (not a gate): game-0 FEN
-static 0 → negative and game-4 FEN static -285 → positive, each by
+static 0 → negative and game-4 FEN static −285 → positive, each by
 ≥100cp toward SF; fixed-depth moves shift away from c2c4 / d6d7.
 
-**Prior art:** E1-H1 tapered king REJECT (different gene); scout3 Cards
-1+2 / 6f8b421 Card A (same gap, source-cited weights — de-dup per batch
-rules).
+**Prior art / de-dup:** E2-b pawn shield FAILED (removed); E7-T3
+tropism HOLD (removed); icca-scout notes E2-b's documented follow-up
+(condition shield on enemy R/Q on file) remains open — Card A's
+king-centric ray framing is the rev-4 vehicle for that open follow-up;
+scout3 Card 2 / 6f8b421 Card A is the implementation-ready source.
 
 ---
 
-## E8-b — Rook-activity term (ANALYSIS.md H2) — Priority P2
+## Card B — Rook targeting ONLY, enemy K/Q on file (was E8-b) — Priority 2 (or skip)
+
+**Rev 4 scope cut:** flat open-file (+25) / semi-open (+12) REMOVED
+(E2-d duplicate, failed); +20 7th-rank REMOVED (E7-T1 duplicate,
+reverted); behind-own-passer +15 REMOVED (passer-line adjacent,
+scout3 Card 3 deprioritized). What remains is **targeting only**: a
+rook on an open file **where the enemy king or queen sits on that
+file**.
 
 **Evidence:** game 2 `6k1/2B5/3P1n2/6bp/1r2pp2/7P/P1RN2PK/8 w - - 5 24`
-(15 pieces, npm 2300 < morue's 2400 taper cap): static evals AGREE
-(+101 vs +85) yet morue chose passive Rc5 over Rc4! — swing 201cp at
-d18; Rc4 forces ...Rxc4 Nxc4 (trade rooks while ahead) for +169, Rc5
-allows ...Bh4! counterplay (-32). ROOK_TABLE is flat (±5–10cp), so Rc4
-and Rc5 are statically identical; loss_bench confirms morue plays c2c5
-at d4/d6 (c7a5 at d8) vs SF c2c4 at all depths. Game 11
-`r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3`: morue +160 vs SF
-+36 (diff +124); loss_bench: morue d5f4 at d4–d8 vs SF a8d8/g8f7.
-Top disagreements show face-value material pricing both directions
-(~700cp: `r5k1/ppp3b1/4Rnp1/3Q4/...` +980 vs +260;
-`rr3bk1/5p1p/6p1/n2qp3/...` -755 vs -21).
+— static evals agree (+101 vs +85) yet morue chose passive Rc5 over
+Rc4! (swing 201cp at d18); loss_bench: morue c2c5 at d4/d6 (c7a5 at
+d8) vs SF c2c4 at all depths. Game 11 `r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3`:
+morue +160 vs SF +36; loss_bench: morue d5f4 at d4–d8 vs SF a8d8/g8f7
+(SF's d8 PV shows …Rg4 hitting the knight — a targeting pattern).
 
-**Proposed change (small):** `rook_activity_score(board)` in
-`src/eval.rs` — per rook +25 open file, +12 semi-open, +20 7th rank
-(relative), +15 behind own pawn with no enemy pawn ahead (passer proxy;
-reuse E5-a detector only if it ever merges); endgame-weighted taper
-(full ≤1200 phase, half ≥2400); per-side cap ±100cp; en-prise halving
-guard (rook attacked by lesser piece and undefended → bonus halved);
-color-symmetric, stack-only. **Variant note (rev 2):** scout3 Card 4 /
-6f8b421 Card B is the *targeting* variant (rook open-file attacks
-king +30 / queen +27, RIP/rookie weights) — same gap, different
-mechanism; pick exactly one per branch.
+**Proposed change (small):** `rook_targeting(board)` in `src/eval.rs` —
+per rook on an open file (no pawns of either color on the file): if the
+**enemy king** is on that file → bonus (RIP `attacks-king` +30 class);
+if the **enemy queen** is on that file → bonus (RIP `attacks-queen`
++27 class); both → larger, capped. King-centric ray walk
+(allocation-free). Per-side cap; color-symmetric; stack-only;
+phase-tapered (full MG, reduced EG). Weights: published RIP/rookie
+values as starting pins (see `experiments/scout3.md` Card 4).
 
-**Target bucket:** dev slice "rook endgame" (no queens AND ≥2 rooks).
-Target: **slice static MAE −3%+**; bands as E8-a.
+**Skip option (rev 4):** master may **skip Card B entirely** — the flat
+positional rook genes are closed (E2-d/E7-T1) and the targeting variant
+is untested in morue; if skipped, game-2 conversion is addressed by
+Card C (trade-down) instead.
 
-**Guards:** mirror tests (open/semi-open/blocked files, 7th rank, edge
-files a/h); startpos delta pinned and within band; oracle suite
-unchanged; clippy clean; zero-alloc; win-flip pins (KR/KRR mate-in-1
-keep mate-dominant scores); ±100cp cap unit-tested; en-prise halving
-tested.
+**Target bucket (if run):** dev slice "rook targeting" (≥1 rook on an
+open file bearing on the enemy K or Q). Target: **slice static MAE
+−3%+**; bands as Card A.
 
-**Falsification:** same rule shape as E8-a. Diagnostic (not a gate): on
-the game-2 FEN, morue's fixed-depth move changes away from c2c5 and
-static(post-Rc4) ≥ static(post-Rc5) (currently identical); on game-11
-FEN the +160 vs +36 gap narrows by ≥50cp.
+**Guards:** mirror tests (edge files a/h, blocked files, K vs Q on
+file); startpos unchanged (no open files at start); oracle suite
+unchanged; clippy clean; zero-alloc; win-flip pins; per-side cap
+unit-tested; never fires when the rook itself is en prise to a lesser
+piece (E5-b-style protection).
 
-**Prior art:** none for positional rook activity in the log; scout3
-Card 4 / 6f8b421 Card B (targeting variant, same gap — de-dup).
+**Falsification:** same rule shape as Card A. Diagnostic (not a gate):
+on the game-2 FEN the static gap between Rc4 and Rc5 positions opens in
+SF's direction; on game-11 FEN the +160 vs +36 gap narrows by ≥50cp.
+
+**Prior art / de-dup:** E2-d flat open/semi FAILED (removed); E7-T1
+rook-7th REVERTED (removed); scout3 Card 4 / 6f8b421 Card B is the
+implementation-ready source for the targeting variant.
 
 ---
 
-## E8-c′ — Exposed advanced-pawn penalty (ANALYSIS.md H4 pawn-safety
-evidence; rewritten rev 2 as penalty-only) — Priority P3, low confidence
+## Card T — Threat matrix (research-eval §1.20) — Priority 3 (new, rev 4)
 
-**Why rewritten (rev 2):** the original E8-c (claw back the flat PST
-rank bonus for blocked/capturable advanced pawns) is the
-blocked-passer-zeroing line — **offline evaluation still missed target**
-and E5-a2/E5-a3 (positive-passer variants) both failed. The entire
-positive-passer / blockade line is closed (see Closed lines). This card
-is a **genuinely distinct penalty-only hypothesis**: it penalizes
-*exposed advanced pawns regardless of passed status* — a different
-detector, different target positions, and no passer bonus is added,
-removed, or re-shaped. **If the master judges the evidence base too
-thin (one game), withdraw this card instead** — that is the explicit
-alternative.
+**Source:** `experiments/e4/e4-research-eval.md` §1.20 — SF-classic
+`ThreatenedByPawnPenalty` (N/B S(56,70), R S(76,99), Q S(86,118) —
+mg/eg tapered pairs) and the `ThreatBonus[attacker][victim]` table
+(e.g. knight attacks queen S(41,100)). Mechanism paraphrased: when a
+piece attacks a **more valuable** enemy piece that is **undefended or
+out-attacked** (attacked more times than defended), award a bonus
+indexed by (attacker kind, victim kind); separately, penalize own
+N/B/R/Q that are attacked by an enemy pawn (hanging-piece awareness).
 
-**Evidence:** game 6 critical FEN
-`3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1` —
-morue's first move h4-h5?? hangs the pawn to the 2-ply sequence ...f6
-(kicking Bg5) Bh4 ...Rxh5 (swing 118cp at d18; static evals agree
-+75 vs +49). The h5 pawn is advanced (rank 5), attacked by the g6 pawn,
-and undefended. loss_bench: morue plays h4h5 at d4 (SF agrees at d4,
-+225 vs +25 — both miss the refutation at shallow depth), diverges at
-d6 (morue f4c1 vs SF h4h5). Honest caveat: single-game evidence,
-118cp swing, and SF itself liked h5 at d4 — low confidence.
+**Evidence links (loss-driven):** game 4 — morue missed the Rab1 queen
+trap (a hanging-queen threat pattern; morue static −285 vs SF +286);
+game 11 — morue's Nf4?? allowed Rg4 tempo on the knight (loss_bench d8
+SF PV: …Rg4); game 0 cluster — Q+R+g3 storm vs Kb1 (morue −150 vs SF
+−837). Bucket rationale: the **decisive** bucket is morue's weakest
+(dev_mae_decisive ≈ 402cp in E2/E7 logs vs 138cp full) — hanging-piece
+and threat patterns dominate decisive positions.
 
-**Proposed change (small, penalty-only):** `exposed_pawn_score(board)`
-in `src/eval.rs` — for each pawn on relative rank ≥5: −30cp if
-undefended AND attacked by an enemy rook/queen; −20cp if undefended AND
-attacked by an enemy pawn; −15cp if its advance square is controlled by
-an enemy pawn. Per-side cap −60cp; never fires on a pawn whose promotion
-square is unreachable by the enemy king in time (race-math exclusion,
-E5-b win-flip lesson); color-symmetric, stack-only. **No passer bonus
-is added, removed, or re-shaped** — distinct from every closed line.
+**Proposed change (small):** `threat_matrix_score(board)` in
+`src/eval.rs` — fixed 6×6 (kind×kind) stack table, no allocation;
+attack detection via allocation-free ray walks / fixed-offset knight
+and pawn tables (never `attackers_to`); bonus only when victim is more
+valuable AND (undefended OR attackers > defenders); threatened-by-pawn
+penalty per kind; mg/eg tapered pairs (S(mg,eg) convention) using the
+research-eval §1.20 SF-classic values as **starting pins**; per-side
+cap; color-symmetric under color swap.
 
-**Target bucket:** dev slice "exposed advanced pawns" (≥1 pawn on
-relative rank ≥5 that is undefended and enemy-attacked, or with
-enemy-pawn-controlled advance square). Target: **slice static MAE
-−3%+**; bands as E8-a. Pin values to be measured and recorded in
-E8-LOG before screening (E5-a-log practice); anchors already measured:
-game-6 FEN static +75 (morue) vs +49 (SF); loss_bench d4 row morue
-h4h5 +25 vs SF h4h5 +225.
+**Target bucket:** dev slice "decisive" (|label| ≥ 300cp class, per the
+existing bucket definitions) or "hanging piece present" (≥1 undefended
+piece attacked by a more valuable enemy piece). Target: **slice static
+MAE −3%+**; bands as Card A.
 
-**Guards:** mirror-symmetry tests; startpos unchanged (no advanced
-pawns); oracle suite unchanged; clippy clean; zero-alloc; win-flip pins
-(7th-rank passer about to promote must NOT be penalized — race-math
-exclusion unit-tested); per-side cap −60cp unit-tested; detector unit
-tests (attacked-by-pawn vs attacked-by-major, defended pawns exempt,
-edge files).
+**Guards:** mirror-symmetry tests (table symmetric under color swap);
+startpos unchanged (no hanging pieces at start — pin exact 0);
+turn-independence; oracle suite unchanged; clippy clean; zero-alloc
+(fixed stack table); win-flip pins; per-side cap unit-tested; never
+double-count a pair already resolved by search (keep weights modest —
+static term, search decides tactics).
 
-**Falsification:** REJECT/revert under the same rule shape as E8-a;
-additionally **auto-withdraw** if the dev slice contains <200
-qualifying positions (evidence too thin to measure). Diagnostic (not a
-gate): on the game-6 FEN, static(post-h5) − static(pre-h5) becomes
-more negative by ≥20cp vs the reference binary, without regressing
-non-exposed positions.
+**Falsification:** same rule shape as Card A. Diagnostic (not a gate):
+on the game-11 FEN the static eval of the position after Nf4 (knight
+attacked by Rg6's file) drops relative to reference; on game-4 FEN the
+static moves toward SF's +286 by ≥100cp.
 
 ---
 
-## Revised E8 priorities (rev 3, summary)
+## Card C — Trade-down bonus, PROMOTED (was optional) — Priority 4 (rev 4)
 
-1. **P1 E8-a king safety** — highest expected value (300–690cp errors,
-   2 of 5 losses); implement via scout3 Card A/2 variant or the card
-   above, one per branch. **No correctness blocker stands in front of
-   E8 screens** (rev 3: anomaly not reproduced; watch note only).
-2. **P2 E8-b rook activity** — targets game 2 conversion + game 11;
-   positional variant (this card) or scout3 Card B/4 targeting variant,
-   one per branch.
-3. **P3 E8-c′ exposed advanced-pawn penalty** — penalty-only, distinct
-   from all closed lines; low confidence (single-game evidence);
-   auto-withdraw if the dev slice is too small, or master may withdraw
-   outright.
-4. **Optional (master to pre-register):** scout3 Card 5 / 6f8b421
-   Card C Eden trade-down — directly targets game 2's conversion
-   failure; scout3's own suggested first card.
-5. **Watch note (not a priority, not a blocker):** depth-8 anomaly —
-   NOT REPRODUCED by master on the same binary hash; re-open only on
-   recurrence with returncode/stderr evidence (driver now records both).
-6. **Closed — do not repeat:** positive passer bonuses (E5-a/a2/a3),
-   blocked-passer zeroing (offline miss), blockade-aware passer tables
-   (scout3 Card 3), E1 genes, E3 search-efficiency lines, check
-   extensions / qsearch quiet checks (research-search §11: net-negative
-   on its own Elo merits, independent of the withdrawn stack hypothesis).
+**Rev 4 promotion:** moved from "optional, master to pre-register" to a
+carded experiment, with **math paraphrased** (AGPL ideas-only: mechanism
+described in original words, not zathras's exact formula) and
+**draw-signature guards** added (E5-c lesson: material gates fired on
+dead draws).
+
+**Evidence:** game 2 — morue failed to convert (Rc5?? vs Rc4! trade
+sequence; scout3 gap (c) endgame conversion); game 11 material
+overvaluation (+124cp); top disagreement −734cp where morue counts
+material at face value while pieces are uncoordinated
+(`rr3bk1/5p1p/6p1/n2qp3/2P1P3/4B3/P1N3PP/1R3R1K w - - 0 6`, morue −755
+vs SF −21). scout3's own suggested implementation order puts trade-down
+first for game 2's conversion failure.
+
+**Proposed change (small, math paraphrased):** `trade_down_bonus(board)`
+in `src/eval.rs` — when one side is ahead by more than roughly a pawn
+AND total material on the board is low, award the leading side a bonus
+that **grows as the remaining material shrinks** (monotone decreasing in
+total material, roughly linear, reaching on the order of +60..+70cp near
+bare-material endgames and ~0 at full material), so the eval prefers
+trades when converting an advantage. Exact constants are starting pins
+to be fixed in E8-LOG before screening (paraphrased from the Eden
+trade-down mechanism, zathras PR #183 via `experiments/scout3.md`
+Card 5 / `experiments/scout3-cards.md` Card C — formula deliberately
+not copied). Phase-gated to endgames; color-symmetric; stack-only.
+
+**Draw-signature guards (mandatory, rev 4):** the bonus must NOT fire
+on draw signatures — (a) insufficient mating material (KBvK, KNvK,
+KBBvK same-color, KNNvK, wrong-color bishop + rook pawn vs bare king —
+the E5-c dead-draw cohort); (b) fully blocked pawn structures with no
+legal pawn advance for either side (blockage signature, research-eval
+§1.19 — cheap per-pawn front-square occupancy check, NOT the rejected
+flood-fill); (c) bonus capped so it can never exceed the side's
+material advantage class. Unit tests pinning each guard.
+
+**Target bucket:** dev slice "winning endgame" (side ahead ≥100cp
+class AND <10 pieces). Target: **slice static MAE −3%+**; bands as
+Card A.
+
+**Guards:** mirror symmetry; startpos unchanged (not ahead, full
+material); turn-independence; oracle suite unchanged; clippy clean;
+zero-alloc; the three draw-signature guards above unit-tested with
+dead-draw FENs; win-flip pins (genuine wins keep mate-dominant scores).
+
+**Falsification:** same rule shape as Card A; **auto-revert if any
+draw-signature guard test fails** (E5-c lesson). Diagnostic (not a
+gate): on game-2-like winning endgame FENs the static eval of
+post-trade positions rises relative to pre-trade positions vs the
+reference binary.
+
+---
+
+## E8-c′ — Exposed advanced-pawn penalty (rev 2 rewrite, unchanged) — Priority 5, LAST, low confidence
+
+**Status:** penalty-only, distinct detector (undefended advanced pawn
+attacked by enemy major/pawn, or enemy-pawn-controlled advance square;
+race-math win-flip exclusion; never touches passer bonuses). Closed
+lines it avoids: positive passer bonuses (E5-a/a2/a3), blocked-passer
+zeroing (offline miss), blockade tables, E2-c doubled/isolated.
+**Evidence is thin** (game 6 h5??, swing 118cp; SF itself liked h5 at
+d4) — **auto-withdraw if the dev slice has <200 qualifying positions**,
+or master may withdraw outright. Full card text unchanged from rev 2
+(see git history of this file); anchors: game-6 FEN static +75 vs SF
++49; loss_bench d4 morue h4h5 +25 vs SF h4h5 +225.
+
+**Falsification:** same rule shape; auto-withdraw on thin slice or any
+guard failure.
+
+---
+
+## Revised E8 priorities (rev 4, summary)
+
+1. **Card A — king ray/battery only** (pawn-shield and enemy-Q-proximity
+   genes removed as E2-b/E7-T3 duplicates). Highest expected value
+   (300–690cp errors, 2 of 5 losses).
+2. **Card B — rook targeting only, enemy K/Q on file** (flat
+   open-file/7th-rank genes removed as E2-d/E7-T1 duplicates) — **or
+   skip** at master's discretion.
+3. **Card T — threat matrix** (research-eval §1.20: ThreatBonus
+   attacker×victim table + threatened-by-pawn penalties; targets the
+   weakest bucket, decisive ≈402cp MAE). *(Rev-4 ordering note:
+   "threat matrix third" read as priority #3, Card C at #4 — flip if
+   master intended otherwise.)*
+4. **Card C — trade-down promoted**, math paraphrased, draw-signature
+   guards mandatory (insufficient material, fully-blocked pawns, cap).
+5. **E8-c′ exposed advanced-pawn penalty — LAST**, auto-withdraw on
+   thin slice or master discretion.
+6. **P0 watch note (not a priority, not a blocker):** depth-8 anomaly
+   NOT REPRODUCED (rev 3); re-open only on recurrence with
+   returncode/stderr evidence.
+7. **Protocol gate before any engine evaluation:** FRESH pre-registered
+   holdout required (PR #12/A7 does not admit E8) — see section above.
+8. **Closed — do not repeat:** see refreshed closed-lines list above.
