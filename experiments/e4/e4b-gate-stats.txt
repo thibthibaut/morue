@@ -1,0 +1,55 @@
+E4-b pookie @200ms gate — exact statistics (main vs E4-b)
+========================================================================
+
+--- vs SF1800: main 21.5/40 = 53.75%  vs  E4-b 21.5/40 = 53.75%  (diff +0.000 pp) ---
+  two-proportion z (pooled): z = +0.0000, SE = 0.11149
+    two-sided p            = 1.0000
+    one-sided p (E4-b better) = 0.5000
+    one-sided p (E4-b WORSE, regression) = 0.5000
+  chi2(1) = 0.0000 (p = 1.0000, same as z two-sided)
+  Fisher exact (doubled half-point table, approximate): p = 1.0000
+  exact binomial (doubled scale, H0 p0 = main rate 0.5375):
+    one-sided P(X >= E4-b half-points) = 0.5457, two-sided = 1.0000
+  power @ n=40/arm: SE(diff) = 0.11149
+    MDE for significance (alpha=.05 two-sided) = 21.85 pp
+    MDE for 80% power                          = 31.23 pp
+
+--- vs SF2500: main 5.5/40 = 13.75%  vs  E4-b 6.0/40 = 15.00%  (diff +1.250 pp) ---
+  two-proportion z (pooled): z = +0.1593, SE = 0.07845
+    two-sided p            = 0.8734
+    one-sided p (E4-b better) = 0.4367
+    one-sided p (E4-b WORSE, regression) = 0.5633
+  chi2(1) = 0.0254 (p = 0.8734, same as z two-sided)
+  Fisher exact (doubled half-point table, approximate): p = 1.0000
+  exact binomial (doubled scale, H0 p0 = main rate 0.1375):
+    one-sided P(X >= E4-b half-points) = 0.4205, two-sided = 0.7448
+  power @ n=40/arm: SE(diff) = 0.07844
+    MDE for significance (alpha=.05 two-sided) = 15.37 pp
+    MDE for 80% power                          = 21.97 pp
+    n/arm required to detect the observed diff at 80% power = 12,362
+
+--- pooled: main 27.0/80 = 33.75%  vs  E4-b 27.5/80 = 34.38%  (diff +0.625 pp) ---
+  two-proportion z (pooled): z = +0.0834, SE = 0.07493
+    two-sided p            = 0.9335
+    one-sided p (E4-b better) = 0.4668
+    one-sided p (E4-b WORSE, regression) = 0.5332
+  chi2(1) = 0.0070 (p = 0.9335, same as z two-sided)
+  Fisher exact (doubled half-point table, approximate): p = 1.0000
+  exact binomial (doubled scale, H0 p0 = main rate 0.3375):
+    one-sided P(X >= E4-b half-points) = 0.4631, two-sided = 0.8675
+  power @ n=80/arm: SE(diff) = 0.07493
+    MDE for significance (alpha=.05 two-sided) = 14.69 pp
+    MDE for 80% power                          = 20.99 pp
+    n/arm required to detect the observed diff at 80% power = 90,254
+
+========================================================================
+Combined across levels (doubled half-point scale, approximate):
+  Mantel-Haenszel stratified (SF1800 + SF2500): z = +0.1293, chi2 = 0.0167, two-sided p = 0.8971
+  Pooled (80 games/arm, pre-registered reading): see above (z = +0.0834, two-sided p = 0.9335)
+Pre-registered criterion (e): 'no significant regression (two-proportion
+z-test, p>0.05 at both levels and pooled)'. One-sided regression p-values:
+  vs SF1800  p_regression = 0.5000  -> PASS (no significant regression)
+  vs SF2500  p_regression = 0.5633  -> PASS (no significant regression)
+  pooled     p_regression = 0.5332  -> PASS (no significant regression)
+Equally, no significant IMPROVEMENT anywhere (one-sided improvement
+p-values all >> 0.05); the gate resolves neither direction at this n.
