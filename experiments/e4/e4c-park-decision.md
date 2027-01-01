@@ -70,3 +70,15 @@ revert this hunk to `sort_by_cached_key` first.
 - Implementer log and independent review (already archived in this directory):
   `e4c-see-implementer-log.md`, `e4c-see-review.md`. Local untracked copies:
   `/Users/thibaut/ws/morue-e4c/E4-LOG.md`, `/Users/thibaut/ws/morue-e4c/E4-REVIEW.md`.
+
+## Addendum (part 3 — SF2500 @200ms completed, 2027-01-01)
+
+SF2500 @200ms: **V2 9.5/40 = 23.75% vs main 5.0/40 = 12.5% (+11.25pp)**;
+z = +1.306, two-tailed p = 0.192, 95% CI [−5.5pp, +28.0pp]. Stratified
+combined analysis across both levels is null (Cochran–Mantel–Haenszel-style
+z = −0.06, p = 0.95; inverse-variance combined +2.4pp ± 6.8pp, p = 0.73;
+interaction p = 0.092). The raw pool (main 27.0/80 vs V2 26.5/80) is
+misleading — it averages two opposite-signed stratum effects across very
+different base rates. **The direction reversal is noise/inconclusive and
+PARK is reaffirmed, not rescued.** Full statistics:
+`e4c-sf2500-gate-record.md`.
