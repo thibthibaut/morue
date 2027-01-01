@@ -106,15 +106,36 @@ npm ≤ 2400 historically, so they are unaffected. Full diff:
   (behind own passer / open file) scaled up in queenless endgames.
 - **POST-HOC — REQUIRES FRESH PRE-REGISTRATION before any engine evaluation.**
 
-### R2 — Side-to-move asymmetry in the static eval (~500 cp)
-- **Observation:** historical `side_to_move` bucket: white-to-move mean diff
-  **+174.1 cp** (n=146) vs black-to-move **−326.0 cp** (n=41) — the morue−SF diff
-  swings ~500 cp purely by side to move, which a side-symmetric eval should not
-  do. Game 4's critical position (white to move) showed −571 cp.
-- **Candidate term (to be pre-registered):** verify PST mirror symmetry
-  (`sq ^ 56` indexing) for a sign/asymmetry bug and add/calibrate an explicit
-  tempo term; re-measure the bucket on a neutral sample first (de-confounding).
-- **POST-HOC — REQUIRES FRESH PRE-REGISTRATION before any engine evaluation.**
+### R2 — Side-to-move asymmetry in the static eval — **CONFOUNDED** (reviewer caveat added pre-merge)
+- **Observation (verified, unchanged):** raw `side_to_move` bucket on the 187 historical
+  rows: white-to-move mean diff **+174.1 cp** (n=146) vs black-to-move **−326.0 cp**
+  (n=41) — raw swing ~500 cp. Game 4's critical position (white to move) showed −571 cp.
+- **⚠️ Confound caveat (PR #33 reviewer, non-blocking but important):** the raw ~500 cp
+  swing is **largely phase/material composition, not a pure tempo effect**. Stratifying
+  the same historical rows by phase (computed from `analysis/eval_compare.json`):
+  - black-to-move rows are **39/41 endgame-phase (mean −355.3 cp)**; only 2 are
+    middlegame (+244.5 cp);
+  - white-to-move rows split **79 middlegame (+228.6 cp) / 67 endgame (+109.9 cp)**;
+  - endgame rows overall average −61.3 cp vs middlegame +229.0 cp, so most of the raw
+    side-to-move gap is phase composition.
+- **Residual within-endgame gap:** white-to-move endgame +109.9 cp vs black-to-move
+  endgame −355.3 cp → **465.2 cp residual within endgame phase**. This residual is
+  itself material-confounded: black-to-move endgame rows are 26/39 `white_up`
+  (mean −408.5 cp) while white-to-move endgame rows are 42/67 `black_up` (+75.9 cp).
+  Within matched phase×material cells the gap persists (endgame `black_up`:
+  +75.9 n=42 vs −319.7 n=9; endgame `white_up`: +167.0 n=25 vs −408.5 n=26) but the
+  cells are small/unbalanced and there are only **2 black-to-move middlegame rows** —
+  so a **pure tempo effect is NOT established** by this data.
+- **Design requirement for any fresh pre-registration:** a **matched, color-reversed,
+  phase/material-stratified design** — the same positions with colors reversed (side to
+  move flipped) so composition is held fixed, stratified by phase and material bucket
+  with balanced cell sizes — before attributing any residual to tempo. Raw
+  side-to-move bucket comparisons on loss-derived samples are not sufficient.
+- **Candidate term (to be pre-registered; lower confidence until the matched design
+  runs):** verify PST mirror symmetry (`sq ^ 56` indexing) for a sign/asymmetry bug
+  and add/calibrate an explicit tempo term.
+- **POST-HOC — REQUIRES FRESH PRE-REGISTRATION (matched/color-reversed,
+  phase/material-stratified) before any engine evaluation.**
 
 ### R3 — Opposite-colored-bishop endgame eval + conversion (game_09)
 - **Observation:** the corrected adjudicated game: morue held +200 cp in an
@@ -126,6 +147,11 @@ npm ≤ 2400 historically, so they are unaffected. Full diff:
   opposite-colored bishops with pawns on both sides (eval leans toward draw,
   changing keep-playing vs simplify decisions), plus a conversion heuristic
   (passed-pawn creation on the wing where the king can support it).
+- **Caveats (kept explicit):** **n=1** single game; opponent **SF1800 only**
+  (no SF2500 data point); **ply-cap artifact** — an unfinished game, not a
+  scored result, so it carries no win/loss signal; **opposite-colored-bishop
+  (OCB)** structure is intrinsically drawish, so "failure to convert" may
+  reflect correct defense rather than an eval error.
 - **POST-HOC — REQUIRES FRESH PRE-REGISTRATION before any engine evaluation.**
 
 ## 5. Exact reproducible commands
@@ -141,6 +167,24 @@ uv run --with python-chess tools/regenerate_loss_report.py \
 # 2. Synthetic regression tests (stub/synthetic data only, no engines):
 uv run --with python-chess --with pytest pytest tools/tests/ -v
 #    -> 40 passed (34 tooling-hardening + 6 regeneration)
+
+# 3. R2 confound stratification check (reads the historical eval_compare.json
+#    rows only; reproduces the reviewer's phase/material decomposition):
+python3 - <<'PY'
+import json
+from collections import defaultdict
+rows = json.load(open('analysis/eval_compare.json'))['rows']
+g = defaultdict(list)
+for r in rows:
+    f = r['features']
+    g[(f['side_to_move'], f['phase'])].append(r['diff_cp'])
+for k in sorted(g):
+    v = g[k]
+    print(k, 'n=%d' % len(v), 'mean=%.1f' % (sum(v)/len(v)))
+# expected: ('black','endgame') n=39 mean=-355.3; ('black','middlegame') n=2
+# mean=+244.5; ('white','endgame') n=67 mean=+109.9; ('white','middlegame') n=79
+# mean=+228.6  -> residual within-endgame gap = 109.9 - (-355.3) = 465.2 cp
+PY
 ```
 
 Inputs (read-only): `games/results.json`, `games/*.pgn`, `analysis/analysis.json`,
