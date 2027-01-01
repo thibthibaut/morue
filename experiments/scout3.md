@@ -16,7 +16,7 @@
 
 The loss analysis points at three specific eval gaps, and this round found **directly applicable techniques with published parameter values** for each:
 
-- **(a) King danger:** **Sirius** (mcthouacbb/Sirius) has a safe-vs-unsafe check distinction with published parameter values (safe knight check +98 mg vs unsafe +17 mg — a 6× ratio), plus queenless attack discount, weak king ring, flank attacks, and pinned/discovered attacker penalties. **rookie-chess-engine** (MIT-licensed, C++20) has uncastled-king center-ray penalties (−70 mg) and ray-battery terms (−90 mg) with author-documented tuning history ("Run 34", "Games 5, 27 refutation" — self-reported, not independently verified). **zathras** (no license) documents Eden's exponential open-file king penalty (`−30 * 2^openFiles`) and uncastled center king penalty (−35 on d1/e1/f1).
+- **(a) King danger:** **Sirius** (mcthouacbb/Sirius) has a safe-vs-unsafe check distinction with published parameter values (safe knight check +98 mg vs unsafe +17 mg — a 6× ratio), plus weak king ring, flank attacks, and pinned/discovered attacker penalties. (Sirius's queenless attack discount is deferred as duplicative — already covered by Voraxis/RIP in scout2.md.) **rookie-chess-engine** (MIT-licensed, C++20) has uncastled-king center-ray penalties (−70 mg) and ray-battery terms (−90 mg) with author-documented tuning history ("Run 34", "Games 5, 27 refutation" — self-reported, not independently verified). **zathras** (no license) documents Eden's exponential open-file king penalty (`−30 * 2^openFiles`) and uncastled center king penalty (−35 on d1/e1/f1).
 - **(b) Rook activity:** **Sirius** has a 2×2×8 passed-pawn table indexed by [blocked][controlled][rank] and a `PASSER_SLIDER_BEHIND` table (enemy rook/queen behind your passer, negative by rank down to −95 eg). **rookie-chess-engine** has separate Tarrasch bonuses for friendly rook behind own passer (+15/+30) vs enemy rook behind your passer (−10/−20), plus king-distance escort terms. **RIP** has rook-open-file-attacks-king (+30) and attacks-queen (+27) targeting bonuses.
 - **(c) Endgame conversion:** **zathras** merged the **Eden trade-down bonus** (PR #183): when ahead >105 cp in endgame, `bonus = (8000 − total_material) / 100` capped at 74 — the less material on board, the bigger the bonus, directly incentivizing trades when ahead. **Sirius** has a **complexity term** that scales the eval *up* in pawn-rich endgames (`COMPLEXITY_PAWN_ENDGAME = +123 eg`, `COMPLEXITY_PAWNS_BOTH_SIDES = +127 eg`). **bloodchess** recognizes permanently blocked positions and leaves only a small fraction of the score.
 
@@ -26,10 +26,10 @@ The loss analysis points at three specific eval gaps, and this round found **dir
 
 ### CARD 1 — Safe vs unsafe check distinction in king danger (gap a)
 
-**Mechanism:** Count enemy check-giving squares split into **safe** (square not occupied by defender AND not attacked by any defender, OR attacked twice by attacker but only weakly defended) vs **unsafe** (the complement). Safe checks are worth 3–6× more than unsafe checks. Add a **queenless discount**: when the attacker has no queen, scale the entire king-attack term down.
+**Mechanism:** Count enemy check-giving squares split into **safe** (square not occupied by defender AND not attacked by any defender, OR attacked twice by attacker but only weakly defended) vs **unsafe** (the complement). Safe checks are worth 3–6× more than unsafe checks. (A queenless discount was also present in the source but is **deferred as duplicative** — already covered by Voraxis/RIP in scout2.md.)
 
 **Source:**
-- Sirius `eval.cpp` lines 200–213 (safe/unsafe check counting + queenless) and `eval_constants.h` (weights):
+- Sirius `eval.cpp` lines 200–213 (safe/unsafe check counting) and `eval_constants.h` (weights; no-license repo, paraphrased):
   https://github.com/mcthouacbb/Sirius/blob/main/Sirius/src/eval/eval.cpp
   https://github.com/mcthouacbb/Sirius/blob/main/Sirius/src/eval/eval_constants.h
 - RIP `eval_service.rs` `king_safety()` (same safe-check concept, 12-feature version):
@@ -47,9 +47,9 @@ The loss analysis points at three specific eval gaps, and this round found **dir
 | UNSAFE_BISHOP_CHECK | +29 | +5 |
 | UNSAFE_ROOK_CHECK | +36 | +2 |
 | UNSAFE_QUEEN_CHECK | +18 | +3 |
-| QUEENLESS_ATTACK | −119 | +331 |
+| QUEENLESS_ATTACK | −119 | +331 | **DEFERRED — duplicative** (queenless discount already covered by Voraxis `KING_QUEENLESS_DISCOUNT=65%` and RIP `king_safety_no_queen` in scout2.md) |
 
-Sirius safe-square definition: `~pieces(us) & (~attacked[them] | (weak & attackedBy2[us]))` where `weak` = attacked by enemy, defended at most once, and then only by king or queen.
+Sirius safe-square definition (prose paraphrase; no-license repo, not reproduced verbatim): a check-giving square is "safe" when it is not occupied by a defending piece AND (it is not attacked by any defender OR it is attacked twice by the attacker but only weakly defended). "Weakly defended" means attacked by the enemy, defended at most once, and then only by the defender's king or queen.
 
 **Expected bucket:** middlegame (≥20 pieces, 10–19 pieces). Directly targets game 0 (`3b1r1k/5q1P/2Qp2r1/3Pp3/8/P5p1/2P4R/1K5R w - - 0 29` — black Q+R+g3 storm vs Kb1, morue −150 vs SF −837, diff +687) and game 4 (black Kb5 advanced, diff −571). Loss-analysis bucket: white-king-exposed +387 (n=5), queens-on +206 vs queenless −147.
 
@@ -57,7 +57,7 @@ Sirius safe-square definition: `~pieces(us) & (~attacked[them] | (weak & attacke
 
 **Failure modes:**
 - Safe-check count can be noisy at static depth (the check may be parried by a non-capture). Mitigation: start with small weights, pre-register small bars.
-- Queenless discount can over-discount when the attacker has strong rook/bishop battery without queen. Sirius published eg=+331 for queenless (positive!) — sign flip between mg/eg suggests the term captures different things in different phases. Test mg-only first.
+- Queenless discount can over-discount when the attacker has strong rook/bishop battery without queen. The queenless discount concept is **deferred as duplicative** — already covered by Voraxis and RIP in scout2.md. If revisited, note that Sirius published eg=+331 (positive!) — sign flip between mg/eg suggests the term captures different things in different phases. Test mg-only first.
 - Do not conflate with E2-b's failed pawn shield — safe checks measure *attacking potential*, not structural weakness.
 
 ---
