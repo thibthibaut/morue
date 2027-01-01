@@ -1,0 +1,573 @@
+[
+ {
+  "game_idx": 0,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "pgn": "games/game_00_book_sf2500_w.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "loss",
+   "plies": 120
+  },
+  "actual": {
+   "plies": 120,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "8/5k2/6p1/P4nK1/5P2/8/8/6q1 w - - 3 61"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "loss"
+  }
+ },
+ {
+  "game_idx": 1,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": false,
+  "pgn": "games/game_01_book_sf2500_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 84
+  },
+  "actual": {
+   "plies": 84,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/8/8/2Kpk3/3N1p2/2P2P2/8/8 w - - 11 43"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 2,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "pgn": "games/game_02_book_sf2500_w.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "loss",
+   "plies": 94
+  },
+  "actual": {
+   "plies": 94,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "3Q4/8/8/P4k2/7p/5nbP/5r2/5K2 w - - 1 48"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "loss"
+  }
+ },
+ {
+  "game_idx": 3,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": false,
+  "pgn": "games/game_03_book_sf2500_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 86
+  },
+  "actual": {
+   "plies": 86,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "6kr/6p1/p5Qp/1p2N2P/5P2/8/6bK/2r5 w - - 11 44"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 4,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_04_book_sf1800_w.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "loss",
+   "plies": 30
+  },
+  "actual": {
+   "plies": 30,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "8/pp1Q3p/4p3/2Pp4/8/k7/P2q1r1P/R3K3 w - - 2 16"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "loss"
+  }
+ },
+ {
+  "game_idx": 5,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_05_book_sf1800_b.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "win",
+   "plies": 75
+  },
+  "actual": {
+   "plies": 75,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "8/pp1N1pk1/3b3p/8/3K1n2/3q4/8/8 w - - 6 39"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 6,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_06_book_sf1800_w.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "loss",
+   "plies": 122
+  },
+  "actual": {
+   "plies": 122,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "7k/7P/3p4/3Pp1b1/8/r7/K7/2q5 w - - 0 62"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "loss"
+  }
+ },
+ {
+  "game_idx": 7,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_07_book_sf1800_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 106
+  },
+  "actual": {
+   "plies": 106,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/2p2pk1/p7/1p1Q4/6P1/5PK1/2r5/8 w - - 20 54"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 8,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_08_book_sf1800_w.pgn",
+  "recorded": {
+   "result": "1-0",
+   "morue_result": "win",
+   "plies": 49
+  },
+  "actual": {
+   "plies": 49,
+   "over": true,
+   "result": "1-0",
+   "final_fen": "6R1/1r6/2N1P2p/p4Q1k/6p1/6P1/P4PP1/6K1 b - - 0 25"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1-0",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 9,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_09_book_sf1800_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 160
+  },
+  "actual": {
+   "plies": 160,
+   "over": false,
+   "result": "*",
+   "final_fen": "1k6/4b3/7p/7P/1p4B1/1P2p3/5p2/5K2 b - - 15 81"
+  },
+  "termination": "ply_cap_adjudicated",
+  "corrected": {
+   "result": "*",
+   "morue_result": "adjudicated"
+  },
+  "final_position_facts": {
+   "final_fen": "1k6/4b3/7p/7P/1p4B1/1P2p3/5p2/5K2 b - - 15 81",
+   "pieces": 10,
+   "morue_material_cp": 730,
+   "opponent_material_cp": 530,
+   "morue_material_balance_cp": 200,
+   "non_pawn_material": 660,
+   "canonical_endgame": true,
+   "white_bishop_square_colors": [
+    1
+   ],
+   "black_bishop_square_colors": [
+    0
+   ],
+   "opposite_colored_bishops": true,
+   "halfmove_clock": 15,
+   "can_claim_fifty_moves": false,
+   "insufficient_material": false
+  }
+ },
+ {
+  "game_idx": 10,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_10_book_sf1800_w.pgn",
+  "recorded": {
+   "result": "1-0",
+   "morue_result": "win",
+   "plies": 111
+  },
+  "actual": {
+   "plies": 111,
+   "over": true,
+   "result": "1-0",
+   "final_fen": "1R2B3/3k4/8/4Q3/5P2/8/2P2P2/6K1 b - - 6 56"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1-0",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 11,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_11_book_sf1800_b.pgn",
+  "recorded": {
+   "result": "1-0",
+   "morue_result": "loss",
+   "plies": 95
+  },
+  "actual": {
+   "plies": 95,
+   "over": true,
+   "result": "1-0",
+   "final_fen": "2R2k2/8/pp3PK1/2p5/8/8/8/8 b - - 1 48"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1-0",
+   "morue_result": "loss"
+  }
+ },
+ {
+  "game_idx": 12,
+  "suite": "endgame",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "pgn": "games/game_12_endgame_sf2500_w.pgn",
+  "recorded": {
+   "result": "1-0",
+   "morue_result": "win",
+   "plies": 7
+  },
+  "actual": {
+   "plies": 7,
+   "over": true,
+   "result": "1-0",
+   "final_fen": "8/8/8/8/8/8/kQK5/8 b - - 7 4"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1-0",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 13,
+  "suite": "endgame",
+  "sf_elo": 2500,
+  "morue_white": false,
+  "pgn": "games/game_13_endgame_sf2500_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 101
+  },
+  "actual": {
+   "plies": 101,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/1k6/3K4/8/8/5R2/4r3/8 b - - 99 51"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 14,
+  "suite": "endgame",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "pgn": "games/game_14_endgame_sf2500_w.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 23
+  },
+  "actual": {
+   "plies": 23,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/8/8/8/8/2k5/2N3K1/8 b - - 0 12"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 15,
+  "suite": "endgame",
+  "sf_elo": 2500,
+  "morue_white": false,
+  "pgn": "games/game_15_endgame_sf2500_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 5
+  },
+  "actual": {
+   "plies": 5,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/2K5/8/8/8/8/8/7k w - - 0 4"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 16,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_16_endgame_sf1800_w.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 35
+  },
+  "actual": {
+   "plies": 35,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "k7/8/1K6/8/P7/P7/8/8 b - - 14 18"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 17,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_17_endgame_sf1800_b.pgn",
+  "recorded": {
+   "result": "0-1",
+   "morue_result": "win",
+   "plies": 57
+  },
+  "actual": {
+   "plies": 57,
+   "over": true,
+   "result": "0-1",
+   "final_fen": "3K1q2/8/3k4/8/8/8/8/8 w - - 20 30"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "0-1",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 18,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_18_endgame_sf1800_w.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 19
+  },
+  "actual": {
+   "plies": 19,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "1K6/8/1k6/8/8/8/8/8 w - - 0 11"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 19,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_19_endgame_sf1800_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 26
+  },
+  "actual": {
+   "plies": 26,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/8/8/8/2k5/8/8/K7 b - - 0 14"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 20,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_20_endgame_sf1800_w.pgn",
+  "recorded": {
+   "result": "1-0",
+   "morue_result": "win",
+   "plies": 57
+  },
+  "actual": {
+   "plies": 57,
+   "over": true,
+   "result": "1-0",
+   "final_fen": "8/1K6/8/3N4/kQ6/8/8/8 b - - 6 29"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1-0",
+   "morue_result": "win"
+  }
+ },
+ {
+  "game_idx": 21,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_21_endgame_sf1800_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 21
+  },
+  "actual": {
+   "plies": 21,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/1k6/2p5/R1p4r/2Pp4/3P4/8/3K4 b - - 21 11"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 22,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "pgn": "games/game_22_endgame_sf1800_w.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 84
+  },
+  "actual": {
+   "plies": 84,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/5R2/8/1k4r1/8/3N4/8/7K w - - 81 43"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ },
+ {
+  "game_idx": 23,
+  "suite": "endgame",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "pgn": "games/game_23_endgame_sf1800_b.pgn",
+  "recorded": {
+   "result": "1/2-1/2",
+   "morue_result": "draw",
+   "plies": 17
+  },
+  "actual": {
+   "plies": 17,
+   "over": true,
+   "result": "1/2-1/2",
+   "final_fen": "8/8/7p/6p1/4k1P1/7P/6K1/8 w - - 10 10"
+  },
+  "termination": "normal",
+  "corrected": {
+   "result": "1/2-1/2",
+   "morue_result": "draw"
+  }
+ }
+]

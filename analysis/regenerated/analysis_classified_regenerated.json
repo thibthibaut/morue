@@ -1,0 +1,296 @@
+[
+ {
+  "game_idx": 0,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "start_fen": "rnbqk1nr/pp3ppp/4p3/2bp4/P2N4/2N5/1PP1PPPP/R1BQKB1R w KQkq - 0 1",
+  "result": "0-1",
+  "plies": 120,
+  "pgn": "games/game_00_book_sf2500_w.pgn",
+  "max_swing_cp": 640,
+  "n_morue_plies_scanned": 7,
+  "critical": {
+   "ply": 12,
+   "fen": "rnbq1rk1/pp2bppp/8/3pQ3/P7/1N6/1PP2PPP/R1B1KB1R w KQ - 4 7",
+   "san": "c4",
+   "morue_move": "c2c4",
+   "sf_best": "e5h5",
+   "swing_cp": 640,
+   "eval_best_cp": -78,
+   "eval_after_cp": -718,
+   "confirm": {
+    "depth": 18,
+    "sf_best": "e5h5",
+    "eval_best_cp": -71,
+    "eval_after_cp": -744,
+    "swing_cp": 673,
+    "pv": [
+     "e5h5",
+     "e7f6",
+     "c2c3",
+     "b8c6",
+     "f1b5",
+     "d5d4"
+    ],
+    "pv_after_morue": [
+     "f8e8",
+     "e5h5",
+     "e7b4",
+     "e1d1",
+     "d5c4",
+     "b3d2"
+    ]
+   },
+   "morue_static_cp": 0,
+   "sf_static_cp": -64,
+   "static_diff_cp": 64,
+   "pieces": 26,
+   "non_pawn_material": 5760,
+   "queens": 2,
+   "morue_wall_s": 0.399,
+   "material_lost_immediately": 0
+  },
+  "critical_is_max_swing_fallback": false,
+  "classification": "positional/eval (no immediate tactic)",
+  "classification_notes": [
+   "TIMING NOISE: morue move took 0.399s (movetime 0.15s)",
+   "swing 640cp without immediate material loss; static diff 64cp"
+  ],
+  "material_lost_in_exchange": 0
+ },
+ {
+  "game_idx": 2,
+  "suite": "book",
+  "sf_elo": 2500,
+  "morue_white": true,
+  "start_fen": "r2r2k1/1q3pbp/2n1b1p1/4p3/4P3/1P2B3/P1N1B1PP/R1Q2R1K w - - 0 1",
+  "result": "0-1",
+  "plies": 94,
+  "pgn": "games/game_02_book_sf2500_w.pgn",
+  "max_swing_cp": 184,
+  "n_morue_plies_scanned": 24,
+  "critical": {
+   "ply": 46,
+   "fen": "6k1/2B5/3P1n2/6bp/1r2pp2/7P/P1RN2PK/8 w - - 5 24",
+   "san": "Rc5",
+   "morue_move": "c2c5",
+   "sf_best": "c2c4",
+   "swing_cp": 184,
+   "eval_best_cp": 134,
+   "eval_after_cp": -50,
+   "confirm": {
+    "depth": 18,
+    "sf_best": "c2c4",
+    "eval_best_cp": 169,
+    "eval_after_cp": -32,
+    "swing_cp": 201,
+    "pv": [
+     "c2c4",
+     "b4c4",
+     "d2c4",
+     "e4e3",
+     "h2g1",
+     "g8f7"
+    ],
+    "pv_after_morue": [
+     "g5h4",
+     "c5c1",
+     "h4g3",
+     "h2g1",
+     "e4e3",
+     "d2f3"
+    ]
+   },
+   "morue_static_cp": 101,
+   "sf_static_cp": 85,
+   "static_diff_cp": 16,
+   "pieces": 15,
+   "non_pawn_material": 2300,
+   "queens": 0,
+   "morue_wall_s": 0.16,
+   "material_lost_immediately": 0
+  },
+  "critical_is_max_swing_fallback": false,
+  "classification": "endgame misunderstanding",
+  "classification_notes": [],
+  "material_lost_in_exchange": 0
+ },
+ {
+  "game_idx": 4,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "start_fen": "2rk3r/pp1b1Q1p/4pp2/3p2P1/3P3b/2N5/P2q1P1P/R4RK1 w - - 0 1",
+  "result": "0-1",
+  "plies": 30,
+  "pgn": "games/game_04_book_sf1800_w.pgn",
+  "max_swing_cp": 278,
+  "n_morue_plies_scanned": 5,
+  "critical": {
+   "ply": 8,
+   "fen": "2r4r/pp1b3p/3Qp3/1k1p2P1/3PN2b/3q4/P4P1P/R4RK1 w - - 7 5",
+   "san": "Qxd7+",
+   "morue_move": "d6d7",
+   "sf_best": "f1b1",
+   "swing_cp": 278,
+   "eval_best_cp": 918,
+   "eval_after_cp": 640,
+   "confirm": {
+    "depth": 18,
+    "sf_best": "f1b1",
+    "eval_best_cp": 927,
+    "eval_after_cp": 681,
+    "swing_cp": 246,
+    "pv": [
+     "f1b1",
+     "d3b1",
+     "a1b1",
+     "b5c4",
+     "d6b4",
+     "c4d3"
+    ],
+    "pv_after_morue": [
+     "b5a5",
+     "e4d6",
+     "d3e2",
+     "d6b7",
+     "a5b4",
+     "a1b1"
+    ]
+   },
+   "morue_static_cp": -285,
+   "sf_static_cp": 286,
+   "static_diff_cp": -571,
+   "pieces": 21,
+   "non_pawn_material": 4780,
+   "queens": 2,
+   "morue_wall_s": 0.162,
+   "material_lost_immediately": 330
+  },
+  "critical_is_max_swing_fallback": false,
+  "classification": "eval misjudgment",
+  "classification_notes": [
+   "morue static -285 vs SF static 286 (diff -571cp)"
+  ],
+  "material_lost_in_exchange": 0
+ },
+ {
+  "game_idx": 6,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": true,
+  "start_fen": "3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1",
+  "result": "0-1",
+  "plies": 122,
+  "pgn": "games/game_06_book_sf1800_w.pgn",
+  "max_swing_cp": 108,
+  "n_morue_plies_scanned": 1,
+  "critical": {
+   "ply": 0,
+   "fen": "3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1",
+   "san": "h5",
+   "morue_move": "h4h5",
+   "sf_best": "f4g3",
+   "swing_cp": 108,
+   "eval_best_cp": 35,
+   "eval_after_cp": -73,
+   "confirm": {
+    "depth": 18,
+    "sf_best": "f4g3",
+    "eval_best_cp": 33,
+    "eval_after_cp": -85,
+    "swing_cp": 118,
+    "pv": [
+     "f4g3",
+     "a5a4",
+     "b3c4",
+     "b5c4",
+     "h4h5",
+     "d8a5"
+    ],
+    "pv_after_morue": [
+     "f7f6",
+     "g5h4",
+     "c5h5",
+     "d4b5",
+     "d7b5",
+     "f4g4"
+    ]
+   },
+   "morue_static_cp": 75,
+   "sf_static_cp": 49,
+   "static_diff_cp": 26,
+   "pieces": 26,
+   "non_pawn_material": 5760,
+   "queens": 2,
+   "morue_wall_s": 0.165,
+   "material_lost_immediately": 0
+  },
+  "critical_is_max_swing_fallback": false,
+  "classification": "positional/eval (no immediate tactic)",
+  "classification_notes": [
+   "swing 108cp without immediate material loss; static diff 26cp"
+  ],
+  "material_lost_in_exchange": 0
+ },
+ {
+  "game_idx": 11,
+  "suite": "book",
+  "sf_elo": 1800,
+  "morue_white": false,
+  "start_fen": "r5k1/ppp3b1/3qbnp1/8/3P4/1Q6/PP3PPP/4RRK1 w - - 0 1",
+  "result": "1-0",
+  "plies": 95,
+  "pgn": "games/game_11_book_sf1800_b.pgn",
+  "max_swing_cp": 108,
+  "n_morue_plies_scanned": 3,
+  "critical": {
+   "ply": 5,
+   "fen": "r5k1/ppp3b1/6R1/3n4/3P4/8/PP3PPP/5RK1 b - - 0 3",
+   "san": "Nf4",
+   "morue_move": "d5f4",
+   "sf_best": "a8e8",
+   "swing_cp": 108,
+   "eval_best_cp": -29,
+   "eval_after_cp": -137,
+   "confirm": {
+    "depth": 18,
+    "sf_best": "a8e8",
+    "eval_best_cp": -73,
+    "eval_after_cp": -163,
+    "swing_cp": 90,
+    "pv": [
+     "a8e8",
+     "h2h4",
+     "g8h7",
+     "g6g5",
+     "c7c6",
+     "f1d1"
+    ],
+    "pv_after_morue": [
+     "g6g4",
+     "f4e2",
+     "g1h1",
+     "a8d8",
+     "h2h4",
+     "e2d4"
+    ]
+   },
+   "morue_static_cp": 160,
+   "sf_static_cp": 36,
+   "static_diff_cp": 124,
+   "pieces": 16,
+   "non_pawn_material": 2150,
+   "queens": 0,
+   "morue_wall_s": 0.161,
+   "material_lost_immediately": 0
+  },
+  "critical_is_max_swing_fallback": false,
+  "classification": "endgame misunderstanding",
+  "classification_notes": [
+   "static eval disagreement 124cp supports eval cause"
+  ],
+  "material_lost_in_exchange": 0
+ }
+]
