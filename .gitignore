@@ -12,3 +12,7 @@ Cargo.lock
 
 # Swap files 
 **/*.swp
+
+# Python tooling
+__pycache__/
+*.pyc
