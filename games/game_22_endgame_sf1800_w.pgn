@@ -1,0 +1,15 @@
+[Event "morue vs SF1800 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "morue"]
+[Black "Stockfish-1800"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "2k5/6R1/4N1K1/7p/5r2/8/6p1/8 w - - 0 1"]
+[Suite "endgame"]
+[MorueMovetimeMs "150"]
+[SFElo "1800"]
+
+1. Kxh5 Rf1 2. Rxg2 Rf6 3. Rg8+ Kd7 4. Nc5+ Kc6 5. Nd3 Kc7 6. Kh4 Rf1 7. Re8 Kc6 8. Kg3 Rg1+ 9. Kh2 Rg5 10. Re7 Ra5 11. Nf4 Ra8 12. Kg1 Kc5 13. Rd7 Rg8+ 14. Kh1 Kb4 15. Nd3+ Kb5 16. Rb7+ Ka5 17. Re7 Ka4 18. Nc5+ Ka3 19. Ne4 Rf8 20. Kg1 Rg8+ 21. Kh2 Ka4 22. Ra7+ Kb4 23. Rb7+ Ka3 24. Nd6 Rg4 25. Nf5 Rb4 26. Ra7+ Kb2 27. Ne3 Kb3 28. Kg1 Re4 29. Rb7+ Ka4 30. Nd5 Rg4+ 31. Kh1 Rg6 32. Nf4 Rg5 33. Kh2 Rb5 34. Ra7+ Kb3 35. Kh1 Kc4 36. Rc7+ Kb4 37. Kg1 Rg5+ 38. Kh1 Kb5 39. Rf7 Kc6 40. Nd3 Kb5 41. Nf4 Rg4 42. Nd3 Rg5 1/2-1/2
+

@@ -1,0 +1,15 @@
+[Event "morue vs SF2500 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "Stockfish-2500"]
+[Black "morue"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "2K5/8/8/8/8/7k/7p/3R4 b - - 0 1"]
+[Suite "endgame"]
+[MorueMovetimeMs "150"]
+[SFElo "2500"]
+
+1... Kg2 2. Kc7 h1=Q 3. Rxh1 Kxh1 1/2-1/2
+

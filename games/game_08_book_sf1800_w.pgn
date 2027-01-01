@@ -1,0 +1,15 @@
+[Event "morue vs SF1800 analysis match"]
+[Site "local mac"]
+[Date "2027.01.01"]
+[Round "?"]
+[White "morue"]
+[Black "Stockfish-1800"]
+[Result "1-0"]
+[SetUp "1"]
+[FEN "r3kb1r/5ppp/p1p1p3/2q2b2/8/4PNP1/PR1N1PP1/3QK2R w Kkq - 0 1"]
+[Suite "book"]
+[MorueMovetimeMs "150"]
+[SFElo "1800"]
+
+1. e4 Bg4 2. O-O Bxf3 3. Nxf3 Be7 4. Rc2 Qa5 5. Qd4 e5 6. Nxe5 Rd8 7. Qa1 Qa4 8. Rc4 Qb5 9. Rb1 f6 10. Rxb5 cxb5 11. Rc7 b4 12. Nc6 Rd7 13. Rc8+ Bd8 14. Nxb4 a5 15. Nc6 Kf7 16. Qe1 h6 17. e5 Rb7 18. Rxd8 g5 19. Rxh8 Kg7 20. Ra8 f5 21. e6 g4 22. Qe5+ Kh7 23. Rh8+ Kg6 24. Rg8+ Kh5 25. Qxf5# 1-0
+
