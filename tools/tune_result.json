@@ -1,0 +1,74 @@
+{
+  "experiment": "E6-b Texel-style joint weight tuner",
+  "tsv": "/Users/thibaut/ws/morue-e6b/tools/tune_subsample.tsv",
+  "n_tune": 3000,
+  "steps": [
+    16,
+    8,
+    4,
+    2,
+    1
+  ],
+  "passes": 2,
+  "start_vector": {
+    "KNIGHT_VALUE": 320,
+    "BISHOP_VALUE": 330,
+    "ROOK_VALUE": 500,
+    "QUEEN_VALUE": 900,
+    "BISHOP_PAIR_BONUS": 40,
+    "KING_TAPER_CAP": 2400,
+    "PST_SCALE": 100
+  },
+  "start_mae": 139.226,
+  "best_vector": {
+    "KNIGHT_VALUE": 274,
+    "BISHOP_VALUE": 268,
+    "ROOK_VALUE": 438,
+    "QUEEN_VALUE": 838,
+    "BISHOP_PAIR_BONUS": 29,
+    "KING_TAPER_CAP": 2406,
+    "PST_SCALE": 50
+  },
+  "best_mae": 129.10266666666666,
+  "candidates_evaluated": 138,
+  "verify": {
+    "tools/tune_heldout_local.tsv": {
+      "n": 2000,
+      "mae": 131.932,
+      "buckets": {
+        "equal": {
+          "mae": 95.22998193859121,
+          "n": 1661
+        },
+        "endgame": {
+          "mae": 142.49407114624506,
+          "n": 506
+        },
+        "decisive": {
+          "mae": 441.7807486631016,
+          "n": 187
+        }
+      }
+    },
+    "/tmp/sample_dev.tsv": {
+      "n": 46553,
+      "mae": 128.90881361029363,
+      "buckets": {
+        "equal": {
+          "mae": 94.01975797127514,
+          "n": 38921
+        },
+        "endgame": {
+          "mae": 145.9000337723742,
+          "n": 11844
+        },
+        "decisive": {
+          "mae": 418.2754795470303,
+          "n": 4327
+        }
+      }
+    }
+  },
+  "backup_path": "/var/folders/nr/4q02wp595y78s1nz2q6g1pww0000gn/T/morue-e6b-eval-rs-siaqsla4.rs",
+  "wall_s": 122.87020969390869
+}

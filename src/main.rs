@@ -1138,12 +1138,14 @@ mod tests {
 
     #[test]
     fn test_eval_after_pawn_moves() {
-        // 1. e4 gains 40 centipawns of piece-square bonus (e2: -20, e4: +20)
+        // 1. e4 gains 20 centipawns of piece-square bonus: the raw table
+        // entries are e2: -20, e4: +20, and the global PST_SCALE gene
+        // (50 percent) halves them with truncation: -10 and +10.
         let board =
             Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
         let e4 = find_move(&board, 12, 28, None);
         let board = board.make_move(&e4);
-        assert_eq!(BasicEval.evaluate(&board), 40, "eval after 1. e4");
+        assert_eq!(BasicEval.evaluate(&board), 20, "eval after 1. e4");
 
         // 1. e4 e5 is symmetric again
         let e5 = find_move(&board, 52, 36, None);
@@ -1181,14 +1183,16 @@ mod tests {
     fn test_eval_piece_values() {
         // Bare kings plus one white piece. The kings cancel (both read
         // table index 60 at any phase), so each case pins one material
-        // value and one table entry, including the table orientation
+        // value and one table entry, including the table orientation.
+        // The PST entry is scaled by the global PST_SCALE gene (50
+        // percent, truncating): raw +5 -> +2, +10 -> +5, -5 -> -2.
         let cases = [
-            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 325), // N b3: 320 + 5
-            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 340), // B b3: 330 + 10
-            ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 505),  // R d1: 500 + 5
-            ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 905), // Q b3: 900 + 5
-            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 95),  // P b3: 100 - 5
-            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 105),  // P a2: 100 + 5
+            ("4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", 322), // N b3: 320 + 2 (raw +5)
+            ("4k3/8/8/8/8/1B6/8/4K3 w - - 0 1", 335), // B b3: 330 + 5 (raw +10)
+            ("4k3/8/8/8/8/8/8/3RK3 w - - 0 1", 502),  // R d1: 500 + 2 (raw +5)
+            ("4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", 902), // Q b3: 900 + 2 (raw +5)
+            ("4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", 98),  // P b3: 100 - 2 (raw -5)
+            ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", 102),  // P a2: 100 + 2 (raw +5)
         ];
         for (fen, expected) in cases {
             let board = Board::from_fen(fen).unwrap();
@@ -1197,47 +1201,87 @@ mod tests {
 
         // The king case pins the tapered king table at phase 0 (bare kings)
         // on a central square, where the endgame table is nonzero:
-        // K e5 reads KING_TABLE_ENDGAME[28] = +10 and k e8 reads
-        // [60] = 0, so the case fails if the king table were zeroed
+        // K e5 reads KING_TABLE_ENDGAME[28] = +10 raw, scaled to +5, and
+        // k e8 reads [60] = 0, so the case fails if the king table were
+        // zeroed
         let board = Board::from_fen("4k3/8/8/4K3/8/8/8/8 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 10, "eval mismatch for the king case");
+        assert_eq!(BasicEval.evaluate(&board), 5, "eval mismatch for the king case");
 
         // The black mirror of the knight case pins black direct indexing
         let board = Board::from_fen("4k3/8/1n6/8/8/8/8/4K3 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -325, "eval mismatch for black knight");
+        assert_eq!(BasicEval.evaluate(&board), -322, "eval mismatch for black knight");
+    }
+
+    #[test]
+    fn test_eval_pst_scale_preserves_mirror_symmetry() {
+        // The global PST_SCALE gene multiplies every table entry by
+        // PST_SCALE / 100 with truncating division. Mirror symmetry
+        // survives only because truncation is odd-symmetric:
+        // trunc(-x) = -trunc(x). These positions carry ODD raw table
+        // entries (N b3 raw +5, P b3 raw -5, Q b3 raw +5), where a
+        // floor-style division would break the negation, so they pin
+        // the truncation direction for both signs.
+        let fens = [
+            "4k3/8/8/8/8/1N6/8/4K3 w - - 0 1", // N b3: raw +5 -> +2
+            "4k3/8/8/8/8/1P6/8/4K3 w - - 0 1", // P b3: raw -5 -> -2
+            "4k3/8/8/8/8/1Q6/8/4K3 w - - 0 1", // Q b3: raw +5 -> +2
+            "4k3/8/8/3N4/4P3/8/8/4K3 w - - 0 1",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        ];
+        for fen in fens {
+            let board = Board::from_fen(fen).unwrap();
+            let mirrored = Board::from_fen(&mirror_fen(fen)).unwrap();
+            assert_eq!(
+                BasicEval.evaluate(&board),
+                -BasicEval.evaluate(&mirrored),
+                "PST scale broke mirror symmetry for {fen}"
+            );
+        }
+        // And the scale must not read the side to move
+        for turn in ["w", "b"] {
+            let fen = format!("4k3/8/8/8/8/1N6/8/4K3 {turn} - - 0 1");
+            let board = Board::from_fen(&fen).unwrap();
+            assert_eq!(BasicEval.evaluate(&board), 322, "turn changed the eval: {fen}");
+        }
     }
 
     #[test]
     fn test_eval_capture() {
         // Symmetric pawns: eval 0. After exd5 the white pawn sits on d5
-        // (piece-square bonus +25) and the black pawn is gone
+        // (raw piece-square bonus +25, scaled to +12 by PST_SCALE 50)
+        // and the black pawn is gone
         let board = Board::from_fen("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
         assert_eq!(BasicEval.evaluate(&board), 0, "eval before the capture");
         let board = board.make_move(&find_move(&board, 28, 35, None)); // e4d5
-        assert_eq!(BasicEval.evaluate(&board), 125, "eval after exd5");
+        assert_eq!(BasicEval.evaluate(&board), 112, "eval after exd5");
     }
 
     #[test]
     fn test_eval_promotion() {
-        // White pawn on c7 (bonus +50); at phase 0 (no non-pawn
-        // material) the kings cancel: K h1 reads KING_TABLE_ENDGAME[63]
-        // = 0, k a1 reads KING_TABLE_ENDGAME[0] = 0
+        // White pawn on c7 (raw bonus +50, scaled to +25); at phase 0
+        // (no non-pawn material) the kings cancel: K h1 reads
+        // KING_TABLE_ENDGAME[63] = 0, k a1 reads [0] = 0
         let board = Board::from_fen("8/2P5/8/8/8/8/8/k6K w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 150, "eval before promotion");
+        assert_eq!(BasicEval.evaluate(&board), 125, "eval before promotion");
         // The promoted piece raises the phase (queen: 900, knight: 320,
         // both below KING_TAPER_CAP), so the kings taper toward the
-        // middlegame table and net +18 (queen) resp. +6 (knight) on top
-        // of the piece's own value
+        // middlegame table. Raw king entries: K h1 (index 63, MG +20)
+        // and k a1 (index 0, MG -30) give a raw net of +18 (queen,
+        // phase 900) resp. +6 (knight, phase 320); after the PST_SCALE
+        // 50 truncation the nets are +8 resp. +3, on top of the
+        // piece's own value and scaled table entry (queen c8 raw -10
+        // -> -5; knight c8 raw -30 -> -15).
         let queen = board.make_move(&find_move(&board, 50, 58, Some(Kind::Queen)));
-        assert_eq!(BasicEval.evaluate(&queen), 908, "eval after c8=Q");
+        assert_eq!(BasicEval.evaluate(&queen), 903, "eval after c8=Q");
         let knight = board.make_move(&find_move(&board, 50, 58, Some(Kind::Knight)));
-        assert_eq!(BasicEval.evaluate(&knight), 296, "eval after c8=N");
+        assert_eq!(BasicEval.evaluate(&knight), 308, "eval after c8=N");
 
-        // The black mirror: pawn on c2, kings cancel, then net -18
+        // The black mirror: pawn on c2, kings cancel, then net -8
         let board = Board::from_fen("K6k/8/8/8/8/8/2p5/8 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -150, "eval before black promotion");
+        assert_eq!(BasicEval.evaluate(&board), -125, "eval before black promotion");
         let queen = board.make_move(&find_move(&board, 10, 2, Some(Kind::Queen)));
-        assert_eq!(BasicEval.evaluate(&queen), -908, "eval after c1=Q");
+        assert_eq!(BasicEval.evaluate(&queen), -903, "eval after c1=Q");
     }
 
     #[test]
@@ -1247,33 +1291,36 @@ mod tests {
         assert_eq!(BasicEval.evaluate(&board), 0, "eval before castling");
 
         // Four rooks give phase 2000, below KING_TAPER_CAP (2400), so
-        // the king entries taper: O-O: K g1 reads
+        // the king entries taper. Raw values: O-O: K g1 reads
         // (30*2000 + 0*400)/2400 = 25 against k e8's 0, R f1 adds 0;
         // O-O-O: K c1 reads (10*2000 + 0*400)/2400 = 8, R d1 adds +5
-        // (division truncates toward zero)
+        // (division truncates toward zero). The global PST_SCALE gene
+        // (50) then halves each entry with truncation: 25 -> 12,
+        // 8 -> 4, 5 -> 2.
         let short = board.make_move(&find_move(&board, 4, 6, None));
-        assert_eq!(BasicEval.evaluate(&short), 25, "eval after O-O");
+        assert_eq!(BasicEval.evaluate(&short), 12, "eval after O-O");
         let long = board.make_move(&find_move(&board, 4, 2, None));
-        assert_eq!(BasicEval.evaluate(&long), 13, "eval after O-O-O");
+        assert_eq!(BasicEval.evaluate(&long), 6, "eval after O-O-O");
 
         // Black castling mirrors the scores
         let board = Board::from_fen("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1").unwrap();
         let short = board.make_move(&find_move(&board, 60, 62, None));
-        assert_eq!(BasicEval.evaluate(&short), -25, "eval after black O-O");
+        assert_eq!(BasicEval.evaluate(&short), -12, "eval after black O-O");
         let long = board.make_move(&find_move(&board, 60, 58, None));
-        assert_eq!(BasicEval.evaluate(&long), -13, "eval after black O-O-O");
+        assert_eq!(BasicEval.evaluate(&long), -6, "eval after black O-O-O");
     }
 
     #[test]
     fn test_eval_en_passant() {
-        // White pawn e5 (+25), black pawn d5 (-20); at phase 0 the
-        // kings cancel (K a1 reads KING_TABLE_ENDGAME[56] = 0,
-        // k h1 reads KING_TABLE_ENDGAME[7] = 0)
+        // White pawn e5 (raw +25 -> scaled +12), black pawn d5 (raw
+        // +20 -> scaled +10, negated); at phase 0 the kings cancel
+        // (K a1 reads KING_TABLE_ENDGAME[56] = 0, k h1 reads [7] = 0)
         let board = Board::from_fen("8/8/8/3pP3/8/8/8/K6k w - d6 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 5, "eval before en passant");
-        // exd6 e.p. removes the black pawn on d5 and lands on d6 (+30)
+        assert_eq!(BasicEval.evaluate(&board), 2, "eval before en passant");
+        // exd6 e.p. removes the black pawn on d5 and lands on d6
+        // (raw +30 -> scaled +15)
         let board = board.make_move(&find_move(&board, 36, 43, None));
-        assert_eq!(BasicEval.evaluate(&board), 130, "eval after en passant");
+        assert_eq!(BasicEval.evaluate(&board), 115, "eval after en passant");
     }
 
     #[test]
@@ -1282,8 +1329,9 @@ mod tests {
         for turn in ["w", "b"] {
             let fen = format!("4k3/8/8/3N4/4P3/8/8/4K3 {turn} - - 0 1");
             let board = Board::from_fen(&fen).unwrap();
-            // N d5: 320 + 20, P e4: 100 + 20, kings cancel
-            assert_eq!(BasicEval.evaluate(&board), 460, "eval mismatch for {fen}");
+            // N d5: 320 + 10 (raw +20 scaled), P e4: 100 + 10 (raw +20
+            // scaled), kings cancel
+            assert_eq!(BasicEval.evaluate(&board), 440, "eval mismatch for {fen}");
         }
 
         // Kingless positions score without a king; the king material
@@ -1300,39 +1348,41 @@ mod tests {
     fn test_eval_quiet_middlegame() {
         // Ruy Lopez after 1. e4 e5 2. Nf3 Nc6 3. Bb5, black to move.
         // Hand-computed from the tables: the e-pawn and knight moves
-        // cancel out symmetrically, and the bishop f1 -> b5 gains +15
-        // (f1: -10, b5: +5)
+        // cancel out symmetrically, and the bishop f1 -> b5 gains
+        // raw +15 (f1: -10, b5: +5), which the PST_SCALE 50 gene
+        // truncates to s(+5) - s(-10) = 2 + 5 = 7
         let board = Board::from_fen(
             "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
         )
         .unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 15, "eval of the Ruy Lopez position");
+        assert_eq!(BasicEval.evaluate(&board), 7, "eval of the Ruy Lopez position");
     }
 
     #[test]
     fn test_eval_bishop_pair() {
-        // Two white bishops on a1/h1 read -20 each and the kings
-        // cancel (both read king table index 60 = 0 at any phase):
-        // 2*330 - 40 + 40 pair bonus = 660
+        // Two white bishops on a1/h1 read raw -20 each (scaled to -10
+        // by PST_SCALE 50) and the kings cancel (both read king table
+        // index 60 = 0 at any phase): 2*(330 - 10) + 29 pair bonus = 669
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 660, "bishop pair bonus for White");
+        assert_eq!(BasicEval.evaluate(&board), 669, "bishop pair bonus for White");
 
         // The black mirror scores the negation
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/4K3 b - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), -660, "bishop pair bonus for Black");
+        assert_eq!(BasicEval.evaluate(&board), -669, "bishop pair bonus for Black");
 
-        // A lone bishop earns no bonus: 330 - 20 = 310
+        // A lone bishop earns no bonus: 330 - 10 = 320
         let board = Board::from_fen("4k3/8/8/8/8/8/8/B3K3 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 310, "no bonus for a lone bishop");
+        assert_eq!(BasicEval.evaluate(&board), 320, "no bonus for a lone bishop");
 
         // Three bishops still get the flat bonus only once:
-        // 3*330 - 40 + 40 = 990 (a1: -20, b1: -10, g1: -10)
+        // 3*330 - 10 - 5 - 5 + 29 = 999 (a1 raw -20 -> -10, b1 raw
+        // -10 -> -5, g1 raw -10 -> -5)
         let board = Board::from_fen("4k3/8/8/8/8/8/8/BB2K1B1 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 990, "flat bonus with three bishops");
+        assert_eq!(BasicEval.evaluate(&board), 999, "flat bonus with three bishops");
 
-        // White pair vs black lone bishop: 660 - 310 = 350
+        // White pair vs black lone bishop: 669 - 320 = 349
         let board = Board::from_fen("b3k3/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 350, "pair vs lone bishop");
+        assert_eq!(BasicEval.evaluate(&board), 349, "pair vs lone bishop");
 
         // Both sides hold a pair: the symmetric bonuses cancel exactly
         let board = Board::from_fen("b3k2b/8/8/8/8/8/8/B3K2B w - - 0 1").unwrap();
@@ -1343,11 +1393,12 @@ mod tests {
     fn test_eval_king_endgame_rewards_centralization() {
         // Bare kings (phase 0): the endgame table applies exactly, and
         // a centralized king must outscore a cornered one. K d4 reads
-        // KING_TABLE_ENDGAME[35] = +10 against k e8's [60] = 0;
+        // KING_TABLE_ENDGAME[35] = +10 raw (scaled to +5 by PST_SCALE
+        // 50) against k e8's [60] = 0;
         // K a1 reads [56] = 0 against the same k e8
         let central = Board::from_fen("4k3/8/8/8/3K4/8/8/8 w - - 0 1").unwrap();
         let corner = Board::from_fen("4k3/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&central), 10, "centralized king endgame eval");
+        assert_eq!(BasicEval.evaluate(&central), 5, "centralized king endgame eval");
         assert_eq!(BasicEval.evaluate(&corner), 0, "cornered king endgame eval");
         assert!(
             BasicEval.evaluate(&central) > BasicEval.evaluate(&corner),
@@ -1360,15 +1411,17 @@ mod tests {
         // Full material (phase 6400 >= KING_TAPER_CAP): the middlegame
         // table applies exactly. Startpos with the white king and the
         // g1 knight swapped: K g1 reads KING_TABLE_MIDDLEGAME[62] = +30
-        // (was 0 on e1) and N e1 reads KNIGHT_TABLE[60] = -30 (was
-        // -40 on g1), everything else cancels -> +40
+        // raw (was 0 on e1) and N e1 reads KNIGHT_TABLE[60] = -30 raw
+        // (was -40 on g1); after the PST_SCALE 50 truncation the deltas
+        // are s(30) - s(0) = 15 and s(-30) - s(-40) = -15 + 20 = 5,
+        // everything else cancels -> +20
         let board = Board::from_fen(
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQNBKR w - - 0 1",
         )
         .unwrap();
         assert_eq!(
             BasicEval.evaluate(&board),
-            40,
+            20,
             "full phase must use the middlegame king table exactly"
         );
         // Phase 0 endpoint is pinned by test_eval_king_endgame_rewards_centralization
@@ -1380,12 +1433,12 @@ mod tests {
         // cancels exactly): phase = 2 * 500 = 1000, below
         // KING_TAPER_CAP (2400), so each king entry is
         // (MG * 1000 + EG * 1400) / 2400. K g1 reads index 62:
-        // (30*1000 + 0*1400)/2400 = 12 (truncating 12.5); k e8 reads
-        // index 60: 0 in both tables
+        // (30*1000 + 0*1400)/2400 = 12 raw (truncating 12.5), scaled to
+        // 6 by PST_SCALE 50; k e8 reads index 60: 0 in both tables
         let board = Board::from_fen("r3k3/8/8/8/8/8/8/R5K1 w - - 0 1").unwrap();
         assert_eq!(
             BasicEval.evaluate(&board),
-            12,
+            6,
             "intermediate phase must interpolate both king tables"
         );
     }
@@ -1435,13 +1488,15 @@ mod tests {
         // parked king moves to h8/h1 (index 63 = 0). Mutation testing
         // showed the previous tests let real table-content bugs
         // (zeroed center, wrong ring value, off-by-one rank) through.
+        // Values are the raw table entries scaled by the PST_SCALE 50
+        // gene with truncation: raw 5 -> 2, raw 10 -> 5.
         const EXPECTED_EG: [i32; 64] = [
               0,   0,   0,   0,   0,   0,   0,   0,
               0,   0,   0,   0,   0,   0,   0,   0,
-              0,   0,   5,   5,   5,   5,   0,   0,
-              0,   0,   5,  10,  10,   5,   0,   0,
-              0,   0,   5,  10,  10,   5,   0,   0,
-              0,   0,   5,   5,   5,   5,   0,   0,
+              0,   0,   2,   2,   2,   2,   0,   0,
+              0,   0,   2,   5,   5,   2,   0,   0,
+              0,   0,   2,   5,   5,   2,   0,   0,
+              0,   0,   2,   2,   2,   2,   0,   0,
               0,   0,   0,   0,   0,   0,   0,   0,
               0,   0,   0,   0,   0,   0,   0,   0,
         ];
@@ -1473,11 +1528,12 @@ mod tests {
         // A central king (nonzero endgame entry) at intermediate phase
         // exercises the endgame*(CAP - phase) term; a mutant dropping
         // that term passes the other tests but changes these scores.
-        // All values verified against the release binary.
+        // Raw values verified against the release binary, then scaled
+        // by PST_SCALE 50 with truncation (e.g. raw -31 -> -15).
         let cases = [
-            ("r3k3/8/8/8/3K4/8/8/R7 w - - 0 1", -10), // phase 1000, K d4
-            ("r3k2r/8/8/8/3K4/8/8/R6R w - - 0 1", -31), // phase 2000, K d4
-            ("7r/8/8/3k4/8/8/8/K6R w - - 0 1", 18),  // phase 1000, black k d5
+            ("r3k3/8/8/8/3K4/8/8/R7 w - - 0 1", -5), // phase 1000, K d4 (raw -10)
+            ("r3k2r/8/8/8/3K4/8/8/R6R w - - 0 1", -15), // phase 2000, K d4 (raw -31)
+            ("7r/8/8/3k4/8/8/8/K6R w - - 0 1", 9),  // phase 1000, black k d5 (raw 18)
         ];
         for (fen, expected) in cases {
             let board = Board::from_fen(fen).unwrap();
@@ -1489,10 +1545,14 @@ mod tests {
     fn test_eval_king_taper_cap_boundary() {
         // Phase exactly KING_TAPER_CAP (Q + 3R = 2400): the middlegame
         // table applies exactly. Pins the cap value — a cap of 2401
-        // would interpolate and score 2434 instead of 2435 (both
-        // verified against the release binary).
+        // would interpolate and score 2416 instead of 2417 (raw 2435
+        // resp. 2434 before the PST_SCALE 50 truncation; both raw
+        // values verified against the release binary). Hand-computed:
+        // material Q+3R = 2400, Q d2 raw PST 0, R a1/c1 raw 0, R e1
+        // reads ROOK_TABLE[60] = +5 raw -> +2 scaled, K g1 MG[62] = +30
+        // raw -> +15 scaled, k e8 MG[60] = 0.
         let board = Board::from_fen("4k3/8/8/8/8/8/3Q4/R1R1R1K1 w - - 0 1").unwrap();
-        assert_eq!(BasicEval.evaluate(&board), 2435, "cap boundary eval");
+        assert_eq!(BasicEval.evaluate(&board), 2417, "cap boundary eval");
     }
 
     // ---- Search ----
@@ -1606,7 +1666,13 @@ mod tests {
         assert_eq!(result.depth, 3, "all depths must complete without a time limit");
         assert!(result.best_move.is_some(), "a legal move must be found");
         assert!(result.nodes > 0, "nodes must be counted");
-        assert_eq!(result.score, 50, "startpos depth 3: the Nc3 piece-square gain");
+        // The depth-3 PV is 1.Nc3 Nc6 2.Nf3 (no captures, verified by
+        // re-searching each node), so material cancels and the score is
+        // purely piece-square: white's developed knights read +10 each
+        // while black's unmoved g8 knight still reads -40, netting raw
+        // +50, which the PST_SCALE 50 gene truncates entry-by-entry to
+        // 5 + 5 - 5 + 20 = +25
+        assert_eq!(result.score, 25, "startpos depth 3: the Nc3 piece-square gain");
     }
 
     #[test]
