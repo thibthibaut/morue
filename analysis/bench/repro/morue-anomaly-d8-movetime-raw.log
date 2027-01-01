@@ -1,0 +1,6 @@
+id name morue
+id author Thibaut Vercueil <etherlumi@tuta.io>
+uciok
+readyok
+info depth 8 score cp -20 nodes 6368503
+bestmove b3c4

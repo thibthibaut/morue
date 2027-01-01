@@ -31,6 +31,8 @@ Re-run: `uv run --with python-chess tools/loss_bench.py --fens <file.fen> --dept
 | morue_wall_s / sf_wall_s | wall time of one search (s) |
 | morue_capped / sf_capped | safety cap truncated the search (noisy row) |
 | morue_deterministic / sf_deterministic | second identical search reproduced move+score+nodes |
+| morue_error | null on success; `exited_without_bestmove` / `no_bestmove_within_cap` on morue failure (JSON only in early runs) |
+| morue_returncode | morue process exit code (added rev 3; the committed CSV/JSON predate this column — see ANOMALIES.md rev 3 driver-version record) |
 | move_agree | morue_move == sf_move |
 | score_diff_cp | morue_score_cp - sf_score_cp (White perspective) |
 | morue_static_cp / sf_static_cp | static evals (White perspective); sf null if in-check |

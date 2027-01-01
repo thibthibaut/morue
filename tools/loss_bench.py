@@ -167,6 +167,7 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
         stderr_tail = (proc.stderr.read() or "")[-500:]
     except Exception:
         pass
+    returncode = proc.returncode
     achieved = info.get("depth")
     timed_out = wall >= cap_s + 55
     error = None
@@ -181,6 +182,7 @@ def morue_search_raw(morue_path, fen, depth, cap_s):
         "capped": timed_out or bool(achieved is not None and achieved < depth) or wall >= cap_s,
         "error": error,
         "stderr_tail": stderr_tail,
+        "returncode": returncode,
     }
 
 
@@ -240,6 +242,7 @@ def bench_fen(morue_path, sf_path, fen, depths, cap_s):
             "morue_nodes": m1["nodes"], "morue_achieved_depth": m1["achieved_depth"],
             "morue_wall_s": m1["wall_s"], "morue_capped": m1["capped"],
             "morue_error": m1.get("error"), "morue_stderr_tail": m1.get("stderr_tail", ""),
+            "morue_returncode": m1.get("returncode"),
             "morue_deterministic": (m1["move"] == m2["move"] and m1["score_cp"] == m2["score_cp"]
                                     and m1["nodes"] == m2["nodes"]),
             "sf_move": s1["move"], "sf_score_cp": s1["score_cp"],
@@ -346,6 +349,7 @@ def compute_aggregates(rows, depths):
 CSV_COLS = ["fen", "side_to_move", "in_check", "depth_requested",
             "morue_move", "morue_score_cp", "morue_nodes", "morue_achieved_depth",
             "morue_wall_s", "morue_capped", "morue_deterministic", "morue_error",
+            "morue_returncode",
             "sf_move", "sf_score_cp", "sf_nodes", "sf_achieved_depth",
             "sf_wall_s", "sf_capped", "sf_deterministic",
             "move_agree", "score_diff_cp",

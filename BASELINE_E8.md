@@ -1,14 +1,15 @@
-# BASELINE E8 — loss-driven heuristic batch (pre-registration, rev 2)
+# BASELINE E8 — loss-driven heuristic batch (pre-registration, rev 3)
 
 Date: 2027-01-01. Reference base: origin/main @ 4546630. Idea source:
 `ANALYSIS.md` + `analysis/` + `games/` (PR #11) — 24-game morue vs SF19
 loss study with per-loss critical-ply analysis and a 230-position static
-eval comparison. **Rev 2** incorporates: E5-a2/E5-a3 screen failures,
-the offline blocked-passer zeroing miss, scout rounds 2–3
-(`experiments/scout2.md`, `experiments/scout3.md`, commit 6f8b421
-implementation-ready Cards A/B/C), research-search re-read
-(`experiments/e4/e4-research-search.md`), and the depth-8 no-bestmove
-anomaly (`analysis/bench/ANOMALIES.md`).
+eval comparison. **Rev 2** incorporated E5-a2/E5-a3 failures, the
+offline blocked-passer zeroing miss, scout rounds 2–3, and research-search.
+**Rev 3** (this revision) incorporates the master's reproduction result:
+the depth-8 no-bestmove anomaly is **NOT REPRODUCED** on the same binary
+hash — the P0 blocker is removed and replaced by a watch note
+(`analysis/bench/ANOMALIES.md` rev 3, reproduction artifacts in
+`analysis/bench/repro/`).
 
 **Naming caution:** E8-a/b/c implement ANALYSIS.md hypotheses H1/H2/H3
 (loss-driven, 2027-01-01). They are NOT E1's H1/H2/H3 (tapered king /
@@ -22,39 +23,36 @@ implementers local only.
 
 ---
 
-## P0 — CORRECTNESS BLOCKER (pre-E8, added rev 2)
+## P0 — watch note (rev 3: anomaly NOT REPRODUCED; blocker removed)
 
-**The depth-8 no-bestmove anomaly blocks all E8 strength work.**
-`analysis/bench/ANOMALIES.md`: on FEN
-`3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1` at
-depth 8, the reference binary exits after ~14.85s with **no info line and
-no bestmove** (both duplicate runs identical; d4/d6 on the same FEN
-complete normally). Suspected search-thread stack overflow
-(`src/uci.rs:195` plain `thread::spawn`, default 2 MiB stack, no
-`stack_size`; recursion deepens with depth + quiescence, `MAX_PLY=100`
-cap `src/search.rs:26`) or a search-thread panic (reported only via
-stderr at `src/uci.rs:179`, no bestmove printed).
+Rev 2 elevated the depth-8 no-bestmove observation
+(`analysis/bench/ANOMALIES.md`) to a correctness blocker for all E8
+strength screens. **Rev 3 removes that blocker:** the master reproduced
+the exact FEN at depth 8 on the same binary (sha256
+`ddb9027fc73b8d7ddbd6f164ac690620452fa44687acbedc3456223956e89f1c`,
+matching this benchmark's recorded `morue_sha256`) — raw UCI with both
+`go depth 8` and `go depth 8 movetime 300000` returned
+`info depth 8 score cp -20 nodes 6368503` + `bestmove b3c4`, and the
+current `tools/loss_bench.py` passed twice deterministically (19.56s,
+`morue_error: null`, stderr empty, `capped: false`). Artifacts and
+hashes: `analysis/bench/repro/` + `analysis/bench/ANOMALIES.md` rev 3.
 
-- **No E8 strength screen may run until this is reproduced with stderr
-  captured, diagnosed, and fixed — or explicitly waived in writing by
-  the master agent.** Strength numbers measured on a binary that can
-  die mid-search are uninterpretable.
-- **Reproduction owner:** master agent (CPU-token holder) or a delegated
-  correctness implementer on its own branch (suggested:
-  `fix-search-thread-stack`). Recipe in `analysis/bench/ANOMALIES.md`.
-- **Verification owner:** analysis agent (this worktree) — after the
-  fix, re-run `tools/loss_bench.py --fens analysis/critical_fens.txt
-  --depths 4,6,8` under a CPU token; success = the d8 row on the anomaly
-  FEN completes with a bestmove, `morue_deterministic: true`,
-  `capped: false`, and `morue_error: null` (the driver now captures
-  stderr via `morue_stderr_tail`).
-- **Sequencing note (research-search re-read):** §11 measures check
-  extensions / qsearch quiet checks as net-negative (−10 to +5 Elo) and
-  node-explosive — they are excluded from E8, and any recursion-deepening
-  search work must wait for the P0 stack fix. §15's search-efficiency
-  top-8 (LMR/futility/LMP…) was already invalidated for morue by E3's
-  NO-MERGE verdicts (search efficiency does not convert while eval is
-  the bottleneck) — E8 stays eval-focused.
+**Standing down:** the anomaly is reclassified as a suspected original
+harness-or-load artifact (original run executed at load 82–87 with ~76
+concurrent sibling gate processes; the old driver preserved neither
+returncode nor stderr, so the cause is undeterminable retrospectively).
+The stack-overflow hypothesis is **withdrawn as unconfirmed**; no stack
+fix is asserted as needed. **E8 strength screens are not blocked.**
+
+**Watch note (kept):** if a null-morue/no-bestmove row recurs in a
+future `loss_bench.py` run, re-open as a correctness issue — the current
+driver records `morue_error`, `morue_stderr_tail`, and `morue_returncode`
+(rev 3) so a recurrence comes with diagnosable evidence. Watch owner:
+analysis agent (this worktree), re-running
+`tools/loss_bench.py --fens analysis/critical_fens.txt --depths 4,6,8`
+under a CPU token when triggered by master. Reproduction owner for the
+original report: master agent (completed — NOT REPRODUCED); verification
+owner stands down unless a recurrence appears.
 
 ## Closed lines — do not repeat (rev 2)
 
@@ -259,26 +257,27 @@ non-exposed positions.
 
 ---
 
-## Revised E8 priorities (rev 2, summary)
+## Revised E8 priorities (rev 3, summary)
 
-1. **P0 correctness blocker:** depth-8 no-bestmove anomaly — reproduce
-   with stderr, diagnose, fix (or master waiver in writing) BEFORE any
-   E8 strength screen. Repro owner: master / delegated correctness
-   implementer. Verify owner: analysis agent via loss_bench re-run.
-2. **P1 E8-a king safety** — highest expected value (300–690cp errors,
+1. **P1 E8-a king safety** — highest expected value (300–690cp errors,
    2 of 5 losses); implement via scout3 Card A/2 variant or the card
-   above, one per branch.
-3. **P2 E8-b rook activity** — targets game 2 conversion + game 11;
+   above, one per branch. **No correctness blocker stands in front of
+   E8 screens** (rev 3: anomaly not reproduced; watch note only).
+2. **P2 E8-b rook activity** — targets game 2 conversion + game 11;
    positional variant (this card) or scout3 Card B/4 targeting variant,
    one per branch.
-4. **P3 E8-c′ exposed advanced-pawn penalty** — penalty-only, distinct
+3. **P3 E8-c′ exposed advanced-pawn penalty** — penalty-only, distinct
    from all closed lines; low confidence (single-game evidence);
    auto-withdraw if the dev slice is too small, or master may withdraw
    outright.
-5. **Optional (master to pre-register):** scout3 Card 5 / 6f8b421
+4. **Optional (master to pre-register):** scout3 Card 5 / 6f8b421
    Card C Eden trade-down — directly targets game 2's conversion
    failure; scout3's own suggested first card.
+5. **Watch note (not a priority, not a blocker):** depth-8 anomaly —
+   NOT REPRODUCED by master on the same binary hash; re-open only on
+   recurrence with returncode/stderr evidence (driver now records both).
 6. **Closed — do not repeat:** positive passer bonuses (E5-a/a2/a3),
    blocked-passer zeroing (offline miss), blockade-aware passer tables
    (scout3 Card 3), E1 genes, E3 search-efficiency lines, check
-   extensions / qsearch quiet checks (research-search §11).
+   extensions / qsearch quiet checks (research-search §11: net-negative
+   on its own Elo merits, independent of the withdrawn stack hypothesis).

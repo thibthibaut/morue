@@ -1,0 +1,90 @@
+{
+ "metadata": {
+  "date_utc": "2027-01-01T11:34:44.831914+00:00",
+  "morue_path": "/Users/thibaut/ws/morue-main-ref/moruesec",
+  "morue_sha256": "ddb9027fc73b8d7ddbd6f164ac690620452fa44687acbedc3456223956e89f1c",
+  "sf_path": "/opt/homebrew/opt/stockfish/bin/stockfish",
+  "sf_sha256": "e1212569e193bf7b1a73fd509564dc97f31cb32db3cbc1e957343936b226f1cc",
+  "depths_requested": [
+   8
+  ],
+  "safety_cap_s": 120.0,
+  "sf_threads": 1,
+  "sf_hash_mb": 16,
+  "fresh_process_per_search": true,
+  "load_avg_start": [
+   4.6728515625,
+   14.505859375,
+   20.53515625
+  ],
+  "fens_file": "/tmp/morue-anomaly.fen",
+  "n_fens": 1,
+  "complete": true,
+  "load_avg_now": [
+   4.1259765625,
+   13.2666015625,
+   19.8388671875
+  ],
+  "load_avg_end": [
+   4.1259765625,
+   13.2666015625,
+   19.8388671875
+  ]
+ },
+ "aggregates": {
+  "per_depth": {
+   "8": {
+    "n": 1,
+    "move_agree_rate": 0.0,
+    "mean_score_diff_cp": -42.0,
+    "mean_abs_score_diff_cp": 42.0,
+    "morue_deterministic_rate": 1.0,
+    "sf_deterministic_rate": 1.0,
+    "capped_rows": 0
+   }
+  },
+  "static": {
+   "n_compared": 1,
+   "n_in_check_excluded": 0,
+   "mae_cp": 26.0,
+   "mean_diff_cp": 26.0
+  }
+ },
+ "rows": [
+  {
+   "fen": "3qr1k1/3bppb1/3p2p1/ppr3B1/2nNPQ1P/1B3P2/PPP5/1K1R3R w - - 0 1",
+   "terminal": false,
+   "side_to_move": "white",
+   "in_check": false,
+   "depth_requested": 8,
+   "morue_move": "b3c4",
+   "morue_score_cp": -20,
+   "morue_nodes": 6368503,
+   "morue_achieved_depth": 8,
+   "morue_wall_s": 19.56,
+   "morue_capped": false,
+   "morue_error": null,
+   "morue_stderr_tail": "",
+   "morue_deterministic": true,
+   "sf_move": "h4h5",
+   "sf_score_cp": 22,
+   "sf_nodes": 1735,
+   "sf_achieved_depth": 8,
+   "sf_wall_s": 0.01,
+   "sf_capped": false,
+   "sf_deterministic": true,
+   "sf_pv": [
+    "h4h5",
+    "f7f6",
+    "h5g6",
+    "c5g5",
+    "f4h4"
+   ],
+   "move_agree": false,
+   "score_diff_cp": -42,
+   "morue_static_cp": 75,
+   "sf_static_cp": 49,
+   "static_diff_cp": 26
+  }
+ ]
+}
