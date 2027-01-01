@@ -1,8 +1,8 @@
 # E7b LOG — scout2 round-2 terms: blocked passer penalty, pawn-ending scale-UP, material-magnitude scaling
 
-> **CANDIDATE STATUS (branch `e7b-t1-occupied`, code head `fa52243`, rebased onto `origin/main` @ `fdde0c3`):**
-> the advance candidate is now **T1 gene b "occupied-only"** — see the candidate addendum at the end of this log.
-> The T1 gene-A **KEEP** verdict below is the implementer's pre-review record; gene A remains **DO-NOT-SCREEN**
+> **CANDIDATE STATUS (branch `e7b-t1-occupied`, code head `86dddd8`, rebased onto `origin/main` @ `e50bf80`):**
+> the advance candidate is now **T1-retry2 "occupied-only"** — see the candidate addendum at the end of this log.
+> The T1-start **KEEP** verdict below is the implementer's pre-review record; T1-start remains **DO-NOT-SCREEN**
 > (reviewer-confirmed own-defended over-penalty). This branch is **CANDIDATE — NOT MERGE APPROVED**;
 > gates G1/G2 in the addendum are pre-committed, not run (no CPU token granted).
 
@@ -108,7 +108,7 @@ baseline scored with the reference binary):
 
 ## Per-term results
 
-### T1 — Blocked/blockaded passed-pawn penalty — **KEEP** (gene A −20 flat; strongest single-term result of E7/E7b so far)
+### T1 — Blocked/blockaded passed-pawn penalty — **KEEP** (T1-start −20 flat + control; strongest single-term result of E7/E7b so far; pre-review record — candidacy moved to T1-retry2, see addendum)
 
 Implementation (patch `/tmp/e7b_T1_blockedpasser.patch`): 
 `blocked_passer_penalty()` — per pawn: passer scan (ranks ahead on
@@ -136,16 +136,16 @@ Fast screens (full dev; baseline 138.6 / 107.3 / 158.4 / 0.300 /
 
 | gene | full | equal | 100–500 | ≥500 | ≥20pc | 10–19 | <10 eg | rho | sign | blocked_passer (target) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| A −20 flat (KEPT) | **137.7 (−0.65%)** | **105.8 (−1.40%)** | 217.1 (+0.32%) | 520.7 (+0.95%) | 121.7 | **139.6 (−0.57%)** | **156.4 (−1.26%)** | 0.298 (−0.002) | 0.759 (−0.001) | **154.41 (−1.79%)** |
-| B −10 flat (robustness) | 138.0 (−0.43%) | 106.4 | 216.7 | 518.2 | 121.8 | 139.8 | 157.3 | 0.299 | 0.760 | 155.43 (−1.14%) |
+| T1-start −20 flat + control | **137.7 (−0.65%)** | **105.8 (−1.40%)** | 217.1 (+0.32%) | 520.7 (+0.95%) | 121.7 | **139.6 (−0.57%)** | **156.4 (−1.26%)** | 0.298 (−0.002) | 0.759 (−0.001) | **154.41 (−1.79%)** |
+| T1-retry1 −10 flat + control | 138.0 (−0.43%) | 106.4 | 216.7 | 518.2 | 121.8 | 139.8 | 157.3 | 0.299 | 0.760 | 155.43 (−1.14%) |
 
-All guards pass at gene A (worst bucket regression +0.95% on ≥500,
+All guards pass at T1-start (worst bucket regression +0.95% on ≥500,
 within +2%; rho −0.002 within −0.005; sign −0.001 within −0.003).
 The pre-registered target (blocked_passer sub-bucket −>0.5%) is met
 decisively (−1.79%), full MAE improves beyond the 0.5% bar, and the
 endgame bucket improves −1.26%. Gene B confirms the direction is
-robust; gene A (the pre-registered start) is stronger on every
-metric, so no gene-shopping occurred. **KEEP gene A.** Note: rho/sign
+robust; T1-start (the pre-registered start) is stronger on every
+metric, so no gene-shopping occurred. **KEEP T1-start** (pre-review record; candidacy moved to T1-retry2). Note: rho/sign
 tick down slightly (−0.002/−0.001, within bands) — disclosed; the
 master agent's heldout screen decides.
 
@@ -197,7 +197,7 @@ last-piece-capture boundary.
 Implementation (working tree, uncommitted; WIP patch saved at
 `/tmp/e7b_T3_matscale_WIP.patch`): final total ×
 `(700 + phase/32 + 8×pawn_count)/1024` (lemonate formula exactly,
-gene A). `pawn_count` counter added to the existing piece loop;
+T3 start gene). `pawn_count` counter added to the existing piece loop;
 scale applied to the final total after the bishop-pair bonus.
 Color-agnostic factor → mirror symmetry / turn independence by
 construction; truncating division preserves sign and monotonicity;
@@ -234,14 +234,23 @@ stopped, none were running; other agents' jobs left untouched):
 
 ---
 
-## E7b-T1 occupied-only (gene b) — CANDIDATE addendum (e5b-review conditional-GO requirements)
+## E7b-T1 occupied-only (T1-retry2) — CANDIDATE addendum (e5b-review conditional-GO requirements)
 
 Status: **CANDIDATE — NOT MERGE APPROVED.** Branch `e7b-t1-occupied`,
-rebased onto `origin/main` @ `fdde0c3`; code head `fa52243`.
-Original gene a remains **DO-NOT-SCREEN**. No engine work was run for
+rebased onto `origin/main` @ `e50bf80`; code head `86dddd8`.
+Original T1-start remains **DO-NOT-SCREEN**. No engine work was run for
 this addendum: all measured numbers below are from the previously
 granted CPU-token run (sequential, jobs≤2); gates G1/G2 are
 **pre-committed, not run** (no token granted).
+
+**Gene naming (unified in this revision):** T1-start = −20 cp with
+blockade = stop occupied OR enemy-controlled (original start gene;
+branch `e7b-t1` @ `f5d1ba1`; DO-NOT-SCREEN); T1-retry1 = −10 cp with
+the same blockade definition (pre-declared retry (a)); T1-retry2 =
+−20 cp occupied-only (pre-declared retry (b); THIS CANDIDATE; code
+head `86dddd8`). This unifies the earlier single-letter row labels in
+the T1 results table above with the addendum's labels, which
+collided; T3's paused WIP keeps its own separate variant labels.
 
 ### R1 — Measured results (CPU-token run, branch e7b-t1-occupied)
 
@@ -249,7 +258,7 @@ granted CPU-token run (sequential, jobs≤2); gates G1/G2 are
   pins −175 and own-defended probe −350 verified first try).
 - `cargo clippy --release -j 1 -- -D warnings`: **clean**.
 - Binary `--eval` probes: own-defended probe **−350** (= pre-term ref;
-  gene a scored −370), empty-attacked **−175** (gene a −195),
+  T1-start scored −370), empty-attacked **−175** (T1-start −195),
   occupied **−395**, win-flip **+500**.
 - Precise full dev (jobs2, `/tmp/e7_precise_j2.py`):
   `full=138.1257 eq=106.5469 100-500=216.7446 >=500=518.0187
@@ -259,7 +268,7 @@ granted CPU-token run (sequential, jobs≤2); gates G1/G2 are
   n=22,117 160.81 (161.84 → −0.64%); pawn_ending n=1,794 103.63
   (104.24 → −0.59%).
 
-### R2 — 10–19pc bucket (required report; recovered from the measured log, no rerun)
+### R2 — 10–19pc bucket (required report; recovered from the measured log, no rerun) — CORRECTED in this revision
 
 The precise screen script prints ≥20pc and <10pc but not 10–19pc, and
 no CPU token was granted for a rerun, so the value is **recovered by
@@ -267,18 +276,39 @@ exact bucket algebra from the measured log** — not invented, not
 rerun. With the piece-count partition (counts derived from
 `/tmp/sample_dev.tsv` FENs using the scripts' own `piece_count`:
 ≥20pc n=16,114; 10–19pc n=18,595; <10pc n=11,844; N=46,553), the
-identity N·full = n≥20·MAE≥20 + n10-19·MAE10-19 + n<10·MAE<10 gives:
+identity N·full = n≥20·MAE≥20 + n10-19·MAE10-19 + n<10·MAE<10 gives
+**10–19pc MAE = 139.9362 cp (n=18,595)**.
 
-**10–19pc MAE = 139.94 cp (n=18,595), −0.33% vs canonical baseline
-140.4** (rounding error bound ±0.0002 cp from 4-decimal print inputs).
+Matched-precision comparison (corrected): the canonical baseline
+recovered by the SAME algebra from its own 4-decimal inputs is
+140.3715, so the matched-precision delta is 139.9362 vs 140.3715 =
+**−0.4353 cp = −0.31%** (the earlier revision compared 139.94 against
+the 1-decimal printed 140.4 and quoted −0.33%; that mixed
+precisions).
 
-Validations, all from existing logs (no engine):
-- label-partition identity on gene b's own measured numbers reproduces
-  N·full to 0.00003 cp/position → zero ERROR lines (m=N) and exact
-  count match;
+Error-bound correction: the earlier "±0.0002 cp" bounds ONLY the
+propagation of the 4-decimal print rounding of the inputs; it is a
+rounding-propagation bound, **not a total error bound**.
+
+Additional disclosures (new in this revision):
+- **Missing raw screen output**: the token-run screen printed
+  aggregates only — no raw per-position score log was saved — so the
+  recovery rests on printed aggregates. The pre-registered
+  evidence-hygiene rerun (R5) will produce the raw aggregate log.
+- **No ≥20pc/<10pc identity cross-validation for the candidate
+  itself**: the candidate's ≥20pc and <10pc inputs come from a single
+  aggregate print with no independent cross-check; the identity
+  validations below were run on canonical and T1-start data, not on
+  the candidate's own bucket values against an independent
+  measurement.
+
+Validations (all from existing logs, no engine):
+- label-partition identity on T1-retry2's own measured numbers
+  reproduces N·full to 0.00003 cp/position → zero ERROR lines (m=N)
+  and exact count match;
 - the same recovery on the canonical precise baseline gives 140.3715
   vs the directly printed 140.4 (`tools/static_mae.py`);
-- the same recovery on gene a's 1-decimal log gives 139.65 vs its
+- the same recovery on T1-start's 1-decimal log gives 139.65 vs its
   directly printed 139.6 (within the ±0.20 1-decimal tolerance).
 Recovery script: `/tmp/e7b_recover_1019.py`. Source: the measured
 screen log in R1 + FEN-derived counts.
@@ -291,21 +321,22 @@ screen log in R1 + FEN-derived counts.
   **−0.94%** (157.22 → 155.74, n=15,343) is the only beyond-noise
   improvement clause satisfied; full (−0.35%), rho (−0.00041) and sign
   (−0.00117) all fail their improvement clauses. All guard bands pass.
-- **Gains vs gene a roughly halved**: blocked_passer gain 1.48 cp vs
-  gene a's 2.81 cp (154.41); full-MAE gain 0.49 cp vs 0.93 cp
-  (137.6855); 10–19pc 139.94 vs gene a's 139.6 (+0.24%, slightly
-  worse than gene a on that bucket); eg 157.35 vs gene a's 156.42.
+- **Gains vs T1-start roughly halved**: blocked_passer gain 1.48 cp vs
+  T1-start's 2.81 cp (154.41); full-MAE gain 0.49 cp vs 0.93 cp
+  (137.6855); 10–19pc 139.9362 vs T1-start's recovered 139.6544
+  (+0.20% at matched precision; T1-start's directly printed value
+  is 139.6); eg 157.35 vs T1-start's 156.42.
 - **Residual point-negative metrics** (within guards, wrong
   direction): ≥500 bucket **+0.44%** (515.7581 → 518.0187), rho
   **−0.00041** (0.29954 → 0.29913), sign **−0.00117** (0.75956 →
   0.75839).
-- **Semantic loss vs gene a**: with the enemy-control check gone,
+- **Semantic loss vs T1-start**: with the enemy-control check gone,
   empty stop squares controlled by an enemy king or minor piece are no
   longer penalized — including the classic king-blockade-on-an-empty-
   square pattern. Only physically occupied stop squares are penalized.
   This is the deliberate price of removing the reviewer-confirmed
   own-defended over-penalty (a protected e8=Q+ scored −20 under
-  gene a).
+  T1-start).
 
 ### G1 — PRE-COMMITTED fixed-depth gate (NOT RUN — no CPU token)
 
@@ -320,7 +351,7 @@ Pre-committed exactly per e5b-review's conditional GO, before any run:
 - **mates preserved** (mate scores remain mates);
 - pass bars: **|mean signed delta| ≤ 5 cp** and **nps regression ≤ 3%**.
 
-### G2 — PRE-COMMITTED fresh-232k holdout bars (NOT RUN — no token)
+### G2 — PRE-COMMITTED fresh-232k holdout bars (NOT RUN — no token; UNAUTHORIZED until the master attaches the final fresh-panel A7/Holm amendment)
 
 Pre-committed before any run on the fresh 232,000-position holdout:
 - full MAE **< baseline** (strict);
@@ -329,22 +360,195 @@ Pre-committed before any run on the fresh 232,000-position holdout:
 - sign **≥ baseline − 0.003**;
 - target clause: the blocked_passer classifier bucket improves,
   **if the classifier runs** on the holdout;
-- **A7 family/Holm rules still apply** (multiple-comparison control
-  per e5b-review, as relayed by the master agent; the A7 rule text
-  itself is not present in this worktree — the reviewer must attach
-  it before gating).
+- **G2-additive |label| ≥ 300 guard (new in this revision)**: report
+  n and MAE for the |label| ≥ 300 cp subset for both candidate and
+  baseline on the fresh panel; guard: the candidate's subset MAE must
+  not exceed the baseline's subset MAE by more than **+2%**
+  (additive to the standard-bucket guard), with both n values
+  reported;
+- **one-shot / no-gene-shopping clause (new in this revision)**: G1
+  and G2 are ONE-SHOT on the exact candidate (code head `86dddd8`).
+  All pre-declared T1 variants are exhausted — T1-start (−20 +
+  control), T1-retry1 (−10 + control), T1-retry2 (occupied-only −20,
+  this candidate). No variant changes, no re-tuning, no re-rolls. If
+  G1 or G2 fails its pre-committed bars => **REVERT the term entirely
+  and publish the negative-result record**;
+- **authorization correction (new in this revision)**: G2 remains
+  **UNAUTHORIZED** until the master attaches the final fresh-panel
+  A7/Holm amendment. The small A7 panel **excludes E7b**, so A7 does
+  **not** directly govern G2 and no A7/Holm claim is made for E7b
+  here; this corrects the earlier addendum wording that said "A7
+  family/Holm rules still apply".
 
-### R4 — Branch / hash record (post-rebase)
+### R4 — Branch / hash record (current)
 
-- Rebase: `e7b-t1-occupied` (pre-rebase head `30dca2a`) onto
-  `origin/main` @ `fdde0c3`. Main's changes since `4546630` are
-  docs/experiments only (`git diff 4546630..origin/main -- src/` is
-  empty).
-- Post-rebase src diff vs `origin/main` verified **byte-identical** to
-  the pre-rebase net src diff, and src blobs unchanged (`eval.rs`
-  3d31d129…, `main.rs` 1128b155…): the diff is exactly the reviewed
-  occupied-only change — no `square_attacked_by`, no enemy-control
-  check in code, no T2/T3 code.
-- Hashes after rebase: gene-a code `36265e2` (DO-NOT-SCREEN),
-  checklist `6c90494`, gene-b code head `fa52243`; this docs addendum
-  is the branch head on top of `fa52243`.
+- Branch `e7b-t1-occupied` rebased TWICE onto latest main: first onto
+  `origin/main` @ `fdde0c3`, then (this revision) onto `origin/main` @
+  `e50bf80`. Main's changes since `4546630` are docs/experiments/tools
+  only (`git diff 4546630..origin/main -- src/` is empty at both
+  rebases).
+- After each rebase the src diff vs `origin/main` was verified
+  **byte-identical** to the pre-rebase net src diff and the src blobs
+  unchanged (`eval.rs` 3d31d129…, `main.rs` 1128b155…): the diff is
+  exactly the reviewed occupied-only change — no `square_attacked_by`,
+  no enemy-control check in code, no T2/T3 code.
+- Hashes now: T1-start code `07f6229` (DO-NOT-SCREEN), checklist
+  `35ec6cf`, T1-retry2 code head `86dddd8`, previous docs addendum
+  `63fe476`; this revision's docs/suite commit is the branch head on
+  top of `86dddd8`. Base: `origin/main` @ `e50bf80`.
+- Earlier hashes (superseded by rebases, kept for audit):
+  T1-start `36265e2`, checklist `6c90494`, T1-retry2 `fa52243`,
+  docs `7c6a720`, base `fdde0c3`; pre-first-rebase head `30dca2a`.
+
+### R5 — PRE-REGISTERED evidence-hygiene rerun (ONE shot; NOT RUN — no token)
+
+Exactly one rerun, pre-registered here before any run:
+- object: the EXACT candidate binary (code head `86dddd8`; no variant
+  changes, no re-tuning — this is evidence hygiene, not tuning);
+- data: the public dev set (`/tmp/sample_dev.tsv`, 46,553 positions —
+  the same public dev used for all screens; NOT the sealed heldout,
+  NOT the fresh panel);
+- scorer: the master's precise scorer (the precise aggregate scorer
+  used for the canonical 138.6132 baseline);
+- output: a RAW aggregate log (per-bucket aggregates written to a
+  file, with per-position scores retained) so the R2 recovery can be
+  cross-checked against raw output;
+- purpose: evidence hygiene only — to replace aggregate-only prints
+  with a raw log. One shot; results are recorded whatever they show.
+
+## G1 public suite — construction record (added in this revision)
+
+Status: suite constructed, verified, and committed; **G1 itself NOT RUN**
+(requires a new master CPU token). No engine, build, screen, or sampling
+was executed for this record — text/file processing only.
+
+### Suite artifact
+- Path: `experiments/e7b/g1_public_suite.fens`
+- Lines: **484** = 242 colors-reversed adjacent pairs (every line's
+  color-reverse is present and adjacent — verified: 0 duplicate lines,
+  0 missing reverses, 242/242 adjacent pairs)
+- SHA-256: `f7daa90b4073645725742bae8ceea57c5fb29af3bad48570c32b46f7a13451a1`
+- Format: one canonical 6-field FEN per line (`board turn castling ep 0 1`);
+  each base line is immediately followed by its color-reversed line.
+- Generator: `experiments/e7b/make_g1_public_suite.py` (stdlib-only,
+  deterministic — a second run produced byte-identical output).
+- Exact reproduction (pinned source ref `origin/main` @ `e50bf80`):
+
+  git archive origin/main | tar -x -C /tmp/g1_main_tree
+  python3 experiments/e7b/make_g1_public_suite.py --tree /tmp/g1_main_tree \
+      --out experiments/e7b/g1_public_suite.fens
+
+### Normalization and reversal rules
+- Normalized key = four fields `board turn castling ep`, halfmove/fullmove
+  counters discarded, castling canonicalized to KQkq order — identical to
+  FRESH_HOLDOUT_PROTOCOL.md label/position rule 4.
+- Color reversal replicates the repo's `mirror_fen` (src/main.rs): ranks
+  reversed + piece case swapped, side to move swapped, castling case
+  swapped and re-canonicalized, en-passant rank r -> 9-r.
+- Dedup by normalized key; final lines deduped by key (250 unique source
+  keys -> 484 lines; 8 keys were color-reverses of other keys).
+
+### Source-scope decision (disclosed ambiguity)
+The >=300-line bar is unachievable from the established collection files
+alone (93 unique keys -> 186 paired lines) or from all non-src public
+files (112 unique -> 224 paired lines). The suite therefore also includes
+the pre-existing public test/gate FENs tracked in `src/main.rs` +
+`src/board/mod.rs` on main (perft gates, mate/stalemate oracles,
+eval/search pins). Rationale: (1) the >=300 requirement is otherwise
+unmeetable from existing public material; (2) the master's own panel
+tooling (PANEL_EXCLUSION_SOURCES.md §2.2) classifies src test FENs and
+experiment docs as public artifact material harvested from public
+worktrees; (3) sources are taken from the `origin/main` @ `e50bf80` tree
+only, so no candidate-PR-specific FENs are included; (4) full per-source
+provenance below allows one-command rebuild under any stricter rule.
+Strict deterministic variants (generator flags; hashes recorded so either
+can be restored on demand):
+- `--exclude-src` (all non-src public files): 224 lines, sha256 `5432b9b434baf5abc2221121d2644cc752afd8439cfb5fa7097bd0dd8965d376`
+- `--collections-only` (established collection files only): 186 lines,
+  sha256 `29396158d108deadc29aad6153244f332fe1aa984bfb1a1911f6564c01fe36b4`
+If the master rules that src/ test FENs are out of scope, regenerate with
+the corresponding flag; the suite is replaced deterministically.
+
+### Excluded from sources (master instruction: NO sealed heldout or fresh holdout)
+`tools/panel_exclusions.fen`, `tools/panel_exclusions_manifest.json`,
+`tools/make_panel_exclusions.py`, `tools/sample_fresh_holdout.py`,
+`FRESH_HOLDOUT_PROTOCOL.md`, `PANEL_EXCLUSION_SOURCES.md`,
+`tests/test_make_panel_exclusions.py`, `tests/test_sample_fresh_holdout.py`;
+plus all files added by this candidate PR (`E7b-LOG.md`,
+`E7B-T1-REVIEW-CHECKLIST.md`, `experiments/e7b/*`).
+
+### Panel-disjointness audit (observation for A7 / open item O-15)
+- 222 of the 250 unique source keys are inside the pinned public
+  exclusion artifact v3 (`tools/panel_exclusions.fen` @ `e50bf80`); 28 are
+  outside: {'experiments/e4/e4c-pin-suite.fen': 25, 'experiments/e4/e4c-pin-suite.tsv': 25, 'src/main.rs': 3}.
+- Only 17 of the 250 keys have BOTH color forms inside the artifact
+  (most keys have base-inside/reverse-outside), i.e. the artifact mostly
+  stores one color form per public position, so color-reversed G1 lines are
+  mostly NOT covered by the panel exclusion list.
+- Flagged for the master: the v3 harvest reads quoted/backticked/fenced
+  strings, so raw `.fen` file lines (the SEE pin suite) were missed; and
+  mirror forms are not harvested at all. If G1 and the fresh panel must be
+  disjoint in both color forms, the exclusion harvest needs raw-.fen-line
+  and mirror-form coverage (candidate A7/O-15 item). No suite position was
+  sourced from any sealed/fresh file; the artifact was used only for this
+  overlap audit, never as a position source.
+
+### Source provenance (origin/main @ e50bf80)
+Format per line: `<git blob sha>  <content sha256>  <unique keys>  <category>  <path>`
+```
+51c8c50ca74b5c8e78800598ca02732b8f30b539  47051e8476688f47320bcb81ebc26d162e2371c12266af2302603f4b171ef5f9    1  public root doc                        CORRECTIONS.md
+d831c4dd7a4508ead52481b9b70998cac30da5cf  3bb15a21d3e6c723eee2428c998f220cdecd42ff20bacc4956807067bedc4ce8    2  public root doc                        EXPERIMENTS.md
+f1e72dbecc08ed352563378d7112c8c294ecaa83  5f88aa0d4d0b4c1b850f1b48e0a2e44ffa92e6599efcfea958a7a5c172322e86    1  public root doc                        PAPER_NOTES.md
+f43a45a140124d83415ee149f276533b3d39a7fc  a9d3643dfddadc53da23d997c8d8f34120681246d439d3efb363c96e51991b18    2  public root doc                        experiments.jsonl
+f6fdfb2f9049d4d64c684192a5d8249403d6107b  f250ba634bf1fefcd864bb3f8c8e732c2c874a37a2d6fe9bdb13ea466ba439f8    6  public experiment log/doc              experiments/e3/e3a-lmr-implementer-log.md
+1b9aa2c224f106654f803a65c9ab2bab30803504  2d8f45a22fe2b4e14f19ce5458c5120c121ac747e6f731522fe891f671e791d0    2  public experiment log/doc              experiments/e3/e3b-aspiration-implementer-log.md
+f85751624088fdb49008b365ad213466d974f0b0  d3cde795c7092770523a0ca5e81371bcf2019b276ba6ed794e61e81a5d4c7723    1  public experiment log/doc              experiments/e3/e3b-aspiration-review.md
+3c608c6ce74b70f9e0e7401cf35ce76bddb77dea  a3dd97cc5f70f94cd774a39d6a4295fb79b5d92e22702ffb94842db800dcf752    2  public experiment log/doc              experiments/e4/e4a-pvs-implementer-log.md
+cda3741565e05cf0d2373a36c8dcf1e45fc0c2b6  3df452e5c5f0a8c460816bb7d7b58225fcf9bda13ea244da3d9e839f181e4693    4  public experiment log/doc              experiments/e4/e4a-pvs-review.md
+0818eb13405b377c8d4a103acc6fb3ab91469ba3  e1f4768f0a1978e4519e5e6e0181e29d124da82639bc9f35dc76f45c136ef3b4    1  public experiment log/doc              experiments/e4/e4b-history-review.md
+3367f561923598cc82316ed6b934d18447db36f7  c756ff99b3f1c4382845d57a767279f621856db0d797ff370547dc4ef977c5d8   27  gate collection file (SEE pin suite)   experiments/e4/e4c-pin-suite.fen
+9b98ab5b23ad9d0d7e9fc51b58e9df38eb0e50dc  9b8c3574d475d04de9dc92ce34999b6de60fc570c40c175feed6745217c8d930   27  gate collection file (SEE pin suite)   experiments/e4/e4c-pin-suite.tsv
+0a0410bec293ea95e324b673dd5bd9ff1f934432  3331e17d6140117f3c5e232c11e95ecfe4af85b8217ca67f265250f5c74f7ae9    2  public experiment log/doc              experiments/e4/e4c-see-review.md
+e731b00acd6ef7b532d815692b06e61a7a2dd48a  edc9e92fe3dddd0a2e9335ca9a7a15eab84a32e88d62246c9f0db914547e39d2    3  public experiment log/doc              experiments/e4/e4d-futility-implementer-log.md
+be6f13b847cc9c7f0d64125f43287ca6f816c567  3b6a2e444ef66e42f4605a33c5d3b873b99a60041d4218ec012800d221424939    1  public experiment log/doc              experiments/e4/e4d-futility-review.md
+2f422cf8b3581fad6e5877379eb798c02e10b79d  8490868e1c9eca7ffb484356b837539dc6c25d639f2da50765751ca69c6434cf    2  public experiment log/doc              experiments/e4/e4e-makeunmake-review.md
+c194f4d0592dff79f949687417dd900b14e46008  8e55ebe6e191799f82b3a80a65df5014f5d44400fe90a03b4f1b6a1c7fd0c06a    2  public experiment log/doc              experiments/e5/e2c-revival-log.md
+7ddc2698c6fb9a31ad1c0da631fc1a9c3f263758  1db714437c792a1566764f2324ff833a7d71387dfcb306070486f670d0a94172    2  public experiment log/doc              experiments/e5/e5a-passedpawns-log.md
+58debf4e784a873cde381b508d52b2f8fa4517e9  044f943396270e7244a02f0e6612c605b7bb5b80b04cad6ef4a053c77c57e7ba    1  public experiment log/doc              experiments/e5/e5a-passedpawns-review.md
+36440816399036a17453e65ac379016cd34e3168  a780f37131091f1aadac2f43c2ae79a4360eae0c8201f228f4e076af3edc8d61    1  public experiment log/doc              experiments/e5/e5b-drawish-log.md
+7bb4249b138789df85e0eadd41d7a3dcf1b6d349  6d01c464399248517f2a3d90247c2bab5b40fe3efa51fa2b92c66bd1ee81dc78    1  public experiment log/doc              experiments/e5/e5b-drawish-review.md
+8cd4ba15af04052a9351f43f673c763c820a551c  54e318e08b6eb8ef85abcd78cd56251e8f06b3deb2983b14aafb4cc3a828ae77    2  public experiment log/doc              experiments/e5/e5c-mopup-log.md
+5c61ff6cb10bfc1ae863909e726dfcc3699e9962  d842277cc777ef2674f12f354e7823f4d842e69b9ec55a0fa83311c71f550fa1    1  public experiment log/doc              experiments/icca-scout.md
+cc3172b008bdb2db0ec4e13a564cc9ee5c2f2142  5344a0d872a41de97c9486d9600ec934a62ce674d87fb317a2c5cdebac8337b9    2  public experiment log/doc              experiments/scout3.md
+6aef9f8647c1bd0cfd96a64724c3133890eab9d8  43e0447fe6a8fe7099cce065eade78fabe29f1ac9ca0e6211963739161d4a12f    1  public test/gate positions (src/)      src/board/mod.rs
+8dc99fa603b869d32ca2f3424e062f6d5f8842aa  2b8a03247728612136b6b84f385747c4601bdcda6ed8a43e62a944795742c294  145  public test/gate positions (src/)      src/main.rs
+9219988b421609604032709983f62b232d9a165f  5aae4e0fdd8f7cb0dadd9a6334072b189acf203e0262361bbdb9b53a1bcff205   52  endgame collection file                tools/endgame_suite.fen
+41e57cbaf690f9ee9131d3318ecd53322f100ab2  874e08652e077c7ea6a233eb8affef932ebfe5e23f722153a5954f19a6801a97   14  endgame collection file                tools/make_endgame_suite.py
+bd5660be971b4111b34984680e9b6b46a8857a4d  6193338d50e41446e9c4fae855fef158854d324d489630ad263e79b14cb161c3    7  bench collection file (incl. book exits) tools/search_eval.py
+```
+Total: 29 source files, 250 unique normalized keys,
+484 suite lines, suite sha256 `f7daa90b4073645725742bae8ceea57c5fb29af3bad48570c32b46f7a13451a1`.
+
+### Exact G1 d6 command (PRE-COMMITTED, NOT RUN — requires new master token)
+morue's UCI loop is asynchronous (src/uci.rs): a `position`/`ucinewgame`/
+`quit` pipelined immediately after `go` aborts the search, so each search
+must wait for its `bestmove`. The committed driver
+`experiments/e7b/g1_run_d6.py` (stdlib-only) does exactly that and writes a
+raw per-position log (fen, depth, score_kind, score, nodes, bestmove,
+wall_s). Exact command, per binary:
+
+    python3 experiments/e7b/g1_run_d6.py --engine ./target/release/moruesec \
+        --suite experiments/e7b/g1_public_suite.fens --depth 6 \
+        --out /tmp/g1_candidate_d6.tsv
+    python3 experiments/e7b/g1_run_d6.py \
+        --engine /Users/thibaut/ws/morue-main-ref/moruesec \
+        --suite experiments/e7b/g1_public_suite.fens --depth 6 \
+        --out /tmp/g1_reference_d6.tsv
+
+Metrics computed from the two raw logs per the pre-committed G1 bars: mean
+signed and mean absolute cp delta (candidate − reference; mate scores
+compared as mates), count |delta| > 50 cp, bestmove flips on |ref| >= 300 cp
+FENs (must be 0), mates preserved, |mean signed delta| <= 5 cp, and nps
+regression <= 3% (nps = nodes / wall_s per search; the engine does not
+print nps). Searches may complete below d6 on mate positions; the raw log
+records the actual depth.

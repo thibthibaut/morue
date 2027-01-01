@@ -6,12 +6,12 @@ an independent reviewer reproduces the targets on the exact branch.
 Do not push as verified; do not merge.
 
 Branches:
-- `e7b-t1` @ `f5d1ba1` — gene a (−20, stop square occupied OR
+- `e7b-t1` @ `f5d1ba1` — T1-start (−20, stop square occupied OR
   enemy-controlled). Independently reproduced by review/master:
   full 137.685520, equal 105.827934, endgame 156.421901,
   blocked_passer 157.22 → 154.41 (n=15,343, −1.79%), passer_any
   161.84 → 159.89, pawn_ending 104.24 → 102.46.
-- `e7b-t1-occupied` (this worktree) — gene b "occupied-only", the
+- `e7b-t1-occupied` (this worktree) — T1-retry2 "occupied-only", the
   PRE-DECLARED retry (b): drop the enemy-control check. Created from
   `f5d1ba1`; see §9 for its pre-registered targets and results.
 
@@ -20,8 +20,8 @@ Branches:
 - Base: `origin/main` @ `4546630` (clean).
 - Contains ONLY experiment E7b-T1: a flat −20 cp penalty per blockaded
   passed pawn (`blocked_passer_penalty` in `src/eval.rs`, tests in
-  `src/main.rs`). Gene a additionally had an allocation-free
-  `square_attacked_by` predicate; gene b removes it (no attack
+  `src/main.rs`). T1-start additionally had an allocation-free
+  `square_attacked_by` predicate; T1-retry2 removes it (no attack
   semantics remain in the eval).
 - Gene-a diff stat vs origin/main: 2 files, +247/−2 (`src/eval.rs`
   +166/−2, `src/main.rs` +83). Gene-b diff vs `f5d1ba1`: see §9.
@@ -34,7 +34,7 @@ Branches:
 
 ## 2. Term definition
 
-Gene b (this branch, occupied-only): a pawn is a **passer** iff no enemy
+T1-retry2 (this branch, occupied-only): a pawn is a **passer** iff no enemy
 pawn stands on its own or adjacent files on any rank ahead, AND no own
 pawn stands ahead on the same file (back-twin exclusion — at most one
 passer per file per side). A passer is **blockaded** iff its stop square
@@ -42,7 +42,7 @@ passer per file per side). A passer is **blockaded** iff its stop square
 stop square is never blockaded. Penalty: −20 cp per blockaded passer,
 both phases, White−/Black+.
 
-Gene a (superseded, on `e7b-t1`): blockaded ⇔ stop square occupied OR
+T1-start (superseded, on `e7b-t1`): blockaded ⇔ stop square occupied OR
 attacked by an enemy piece (pseudo-legal). Dropped after review
 confirmed the over-penalty in §5.1.
 
@@ -66,9 +66,9 @@ full 138.6132 / equal 107.3045 / 100–500 216.3712 / ≥500 515.7581 /
 ≥20pc 122.0190 / 10–19 140.4 / <10 endgame 158.4295 / rho 0.29954 /
 sign 0.75956. blocked_passer sub-bucket baseline: **157.22** (n=15,343).
 
-## 4. Semantic audit — gene a's `square_attacked_by` vs board attack semantics
+## 4. Semantic audit — T1-start's `square_attacked_by` vs board attack semantics
 
-(The table below documents gene a on `e7b-t1`. Gene b deletes
+(The table below documents T1-start on `e7b-t1`. T1-retry2 deletes
 `square_attacked_by` entirely — with no attack check in the eval, no
 attack-semantics audit surface remains.)
 
@@ -89,14 +89,14 @@ Compared line-by-line against `Board::attackers_to` +
 
 ## 5. Correctness concerns
 
-1. **Unstoppable / promotion-square edge — RESOLVED under gene b by
-   construction.** Gene a penalized a passer on its 7th rank whose
+1. **Unstoppable / promotion-square edge — RESOLVED under T1-retry2 by
+   construction.** T1-start penalized a passer on its 7th rank whose
    promotion square was EMPTY but enemy-attacked (e.g. white pawn e7,
    black rook a8 controlling e8) −20 even when the square was
    own-defended (white king d7) — a protected e8=Q+ (reviewer-confirmed
-   over-penalty). Gene b never penalizes an empty stop square, so the
+   over-penalty). T1-retry2 never penalizes an empty stop square, so the
    edge cannot occur; pinned by the own-defended probe
-   (`r7/3KP3/8/8/8/8/3k4/8 w` → −350 = pre-term ref; gene a scored
+   (`r7/3KP3/8/8/8/8/3k4/8 w` → −350 = pre-term ref; T1-start scored
    −370). Enemy piece ON the promotion square remains genuinely
    blockaded (pawn cannot advance straight) ✓; enemy king on the stop
    square remains the classic king blockade ✓.
@@ -118,12 +118,12 @@ Full dev static screen (`tools/static_mae.py`, /tmp/sample_dev.tsv):
 full **137.7 (−0.65%)**, equal −1.40%, endgame −1.26%, target
 blocked_passer sub-bucket **157.22 → 154.41 (−1.79%)**, rho 0.298
 (−0.002, within −0.005 guard), sign 0.759 (−0.001, within −0.003
-guard). Retry gene −10 also positive but weaker. 141+4 tests passed,
+guard). T1-retry1 (−10) also positive but weaker. 141+4 tests passed,
 clippy clean, bench |Δ|≤20 cp, oracles byte-identical, self-play 8/8
 vs greedy. Independently reproduced on `f5d1ba1` by review/master
 (see header). Gene-a fastgate A/B: not run on the clean branch.
 
-## 7. Reviewer reproduction steps (gene b, once CPU token granted)
+## 7. Reviewer reproduction steps (T1-retry2, once CPU token granted)
 
 - [ ] `cargo test --release -j 1` on `e7b-t1-occupied` — all tests pass,
       incl. the T1 pins (−395 occupied / −175 empty-attacked-not-
@@ -132,55 +132,55 @@ vs greedy. Independently reproduced on `f5d1ba1` by review/master
       turn-independence loop, the +520→+500 win-flip pin, and the
       mirror-symmetry test (probe FEN included).
 - [ ] `cargo clippy --release -j 1 -- -D warnings` clean; confirm zero
-      new deps and zero allocation in the eval path (gene b has no
+      new deps and zero allocation in the eval path (T1-retry2 has no
       attack predicate at all).
 - [ ] Build release binary; run precise full-dev screen at jobs2
       (`/tmp/e7_precise_j2.py <bin>`) and compare against §3/§9 targets.
 - [ ] Run target sub-buckets at jobs2
       (`uv run --with python-chess python3 /tmp/e7b_buckets_j2.py score <bin>`)
       — blocked_passer target ≤ 156.43.
-- [ ] Only then: state KEEP/REVERT for gene b with reproduced numbers.
+- [ ] Only then: state KEEP/REVERT for T1-retry2 with reproduced numbers.
 
 ## 8. Verdict
 
-**UNDECIDED — KEEP not claimed** for either gene. Gene a reproduced by
-independent review but carries the §5.1 over-penalty; gene b removes
+**UNDECIDED — KEEP not claimed** for either gene. T1-start reproduced by
+independent review but carries the §5.1 over-penalty; T1-retry2 removes
 the edge by construction and is measured under §9.
 
-## 9. Gene b (occupied-only) retry — pre-registration and results
+## 9. T1-retry2 (occupied-only) retry — pre-registration and results
 
-Pre-registered BEFORE any gene-b measurement (CPU token, sequential,
-jobs≤2, no fastgate/matches/bench/push). Gene b = pre-declared T1
+Pre-registered BEFORE any T1-retry2 measurement (CPU token, sequential,
+jobs≤2, no fastgate/matches/bench/push). T1-retry2 = pre-declared T1
 retry (b): blockaded ⇔ stop square occupied by any piece.
 
-Targets (same T1 keep rule applied to gene b):
-- blocked_passer sub-bucket (n=15,343; classifier = gene-a definition
+Targets (same T1 keep rule applied to T1-retry2):
+- blocked_passer sub-bucket (n=15,343; classifier = T1-start definition
   occupied ∨ enemy-controlled; baseline 157.22): MAE **≤ 156.43**
   (−>0.5%).
 - Guards vs canonical baseline: full ≤ 139.306 (+0.5% band on
   138.6132); no standard bucket >+2%; rho ≥ 0.29454; sign ≥ 0.75656.
 - Own-defended probe (`r7/3KP3/8/8/8/8/3k4/8 w`): penalty exactly 0,
-  eval = pre-term ref **−350** (gene a: −370).
+  eval = pre-term ref **−350** (T1-start: −370).
 - All previous pins retained; occupied-stop pins unchanged
   (−395/+605/+180/+395/+500); the empty-attacked pin becomes −175 (= ref).
 
-Anchors (gene a, independently reproduced on `f5d1ba1`): full
+Anchors (T1-start, independently reproduced on `f5d1ba1`): full
 137.685520, equal 105.827934, endgame 156.421901, blocked_passer
 154.41, passer_any 159.89, pawn_ending 102.46.
 
 Pre-registered question: does occupied-only PRESERVE the target gain
-(blocked_passer ≤ 156.43) while REMOVING the own-defended edge? Gene b
-is expected to land between gene a and baseline on penalized buckets
+(blocked_passer ≤ 156.43) while REMOVING the own-defended edge? T1-retry2
+is expected to land between T1-start and baseline on penalized buckets
 (fewer positions penalized).
 
 Results (measured under the granted CPU token, sequential, jobs≤2, on
-branch `e7b-t1-occupied`; binary probed to confirm gene b):
+branch `e7b-t1-occupied`; binary probed to confirm T1-retry2):
 - `cargo test --release -j 1`: **141+4 passed, 0 failed** (incl. both
   T1 tests; hand-computed pins −175 and own-defended probe −350
   verified first try).
 - `cargo clippy --release -j 1 -- -D warnings`: **clean**.
 - Binary `--eval` probes: own-defended probe **−350** (= pre-term ref;
-  gene a scored −370), empty-attacked **−175** (gene a −195),
+  T1-start scored −370), empty-attacked **−175** (T1-start −195),
   occupied **−395**, win-flip **+500** — all match the pins.
 - Precise full dev (jobs2, `/tmp/e7_precise_j2.py`):
   `full=138.1257 eq=106.5469 100-500=216.7446 >=500=518.0187
@@ -191,26 +191,31 @@ branch `e7b-t1-occupied`; binary probed to confirm gene b):
   sign ≥0.75656).
 - Target buckets (jobs2, `/tmp/e7b_buckets_j2.py`):
   **blocked_passer n=15343 MAE=155.74** (baseline 157.22 → **−0.94%**;
-  pre-registered bar ≤156.43 **CLEARED**; gene a 154.41),
-  passer_any n=22117 MAE=160.81 (161.84 → −0.64%; gene a 159.89),
-  pawn_ending n=1794 MAE=103.63 (104.24 → −0.59%; gene a 102.46).
+  pre-registered bar ≤156.43 **CLEARED**; T1-start 154.41),
+  passer_any n=22117 MAE=160.81 (161.84 → −0.64%; T1-start 159.89),
+  pawn_ending n=1794 MAE=103.63 (104.24 → −0.59%; T1-start 102.46).
 - Verdict vs the pre-registered question: **YES** — occupied-only
   PRESERVES the target gain (blocked_passer −0.94%, beyond the −0.5%
   noise bar) and REMOVES the own-defended edge (probe penalty exactly
   0, eval = ref −350). Keep rule satisfied: all guards pass AND
-  target-bucket improvement beyond noise. Gene b retains roughly half
-  of gene a's bucket gain (1.48 of 2.81 cp) in exchange for semantic
+  target-bucket improvement beyond noise. T1-retry2 retains roughly half
+  of T1-start's bucket gain (1.48 of 2.81 cp) in exchange for semantic
   cleanliness: no attack semantics remain in the eval and the diff
   shrinks (square_attacked_by deleted).
 
 ## 10. Candidate status (post-rebase, e5b-review conditional-GO)
 
-Branch `e7b-t1-occupied` rebased onto `origin/main` @ `fdde0c3`; code
-head `fa52243` (pre-rebase `30dca2a`; src blobs unchanged, diff
-byte-identical). Published as a **CANDIDATE — NOT MERGE APPROVED** PR.
-Full results, the recovered 10–19pc bucket (139.94 cp, n=18,595,
-−0.33% vs baseline 140.4), all required disclosures, and the
-pre-committed G1 fixed-depth gate / G2 fresh-232k bars live in
-`E7b-LOG.md` (candidate addendum, sections R1–R4/G1/G2). Gene a
-(branch `e7b-t1` @ `f5d1ba1`; intermediate commit `36265e2` in this
+Naming unified in this revision: T1-start / T1-retry1 / T1-retry2
+(definition in `E7b-LOG.md` candidate addendum).
+
+Branch `e7b-t1-occupied` rebased onto `origin/main` @ `e50bf80`
+(second rebase; first was @ `fdde0c3`); code head `86dddd8`
+(pre-rebase `fa52243`; src blobs unchanged, diff byte-identical). Published as a **CANDIDATE — NOT MERGE APPROVED** PR.
+Full results, the recovered 10–19pc bucket (139.9362 cp, n=18,595,
+−0.31% vs the canonically recovered 140.3715 at matched precision;
+see the corrected R2 in `E7b-LOG.md`), all required disclosures, and
+the pre-committed G1 fixed-depth gate / G2 fresh-232k bars plus the
+R5 evidence-hygiene rerun pre-registration live in `E7b-LOG.md`
+(candidate addendum, sections R1–R5/G1/G2). T1-start
+(branch `e7b-t1` @ `f5d1ba1`; intermediate commit `07f6229` in this
 history) remains **DO-NOT-SCREEN**.
