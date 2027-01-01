@@ -709,3 +709,24 @@ eval-limited engine (time curve: only ~+110 Elo per 10x time). Search
 efficiency gains do not convert while the eval is the bottleneck —
 the lever is evaluation (E5 batch now screening). Branches e3-a/e3-b
 preserved for combination experiments with eval improvements.
+
+### OPT2 hot-path allocation audit (2027-01-01, main 7c895da)
+
+The OPT2 mission brief pre-registered byte-identical fixed-depth semantics,
+perft/tests/clippy, best-of-5 A/B with noise flags, and lean minimum-
+allocation targets. Full evidence and negative results: `OPT2-LOG.md`.
+- Retained: shared early-exit attack scan, stack repetition path, and stable
+  `sort_by_key` (removes the cached-key index Vec). Instrumented depth-5
+  allocation events fell 1,726,310 → 759,544 (−56.00%); bytes fell 9.47%.
+- REVERTED: 256-move stack `MoveList`. With the original cached sort it
+  measured 1.1402 total-time ratio; initialization/copy cost and merge
+  surface outweighed allocation savings. No unsafe uninitialized rewrite.
+- Identity PASS: 28/28 bench pairs at d5–d8 and 208/208 endgame-oracle pairs;
+  139+4 tests, 6/6 deep perfts, clippy clean, 46,553 eval scores identical,
+  and 16 self-play games with zero errors.
+- Two contested best-of-5 d7 sessions measured TOTAL ratios 0.9155 and
+  0.9191. Both are noise-flagged; this is not clean exclusive-window proof.
+- Baseline correction: E4-e is separate branch `e4-e` @ 199701e, not main.
+  Canonical `search_mae_200ms`, `bench_nps_100ms`, and SF1800/SF2500 @200ms
+  gates are PENDING an exclusive window; adversarial review is pending PR.
+  Recommendation: KEEP as a gate candidate, not an automatic merge.

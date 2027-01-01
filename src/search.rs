@@ -102,7 +102,7 @@ pub fn search_with_tt(
         tt,
         killers: [[None; 2]; MAX_PLY as usize],
         // Keys from the root to the current node, the current node last
-        path: vec![board.key()],
+        path: SearchPath::new(board.key()),
     };
 
     let mut best: Option<(Move, i32)> = None;
@@ -165,7 +165,39 @@ struct Searcher<'a> {
     // Two killer moves per ply: quiet moves that caused a beta cutoff
     killers: [[Option<Move>; 2]; MAX_PLY as usize],
     // Keys from the root to the current node, the current node last
-    path: Vec<u64>,
+    path: SearchPath,
+}
+
+// Root key plus every ply through MAX_PLY fits without heap allocation.
+// The quiescence cap returns before expanding a node at MAX_PLY.
+struct SearchPath {
+    keys: [u64; MAX_PLY as usize + 2],
+    len: usize,
+}
+
+impl SearchPath {
+    fn new(root: u64) -> Self {
+        let mut keys = [0; MAX_PLY as usize + 2];
+        keys[0] = root;
+        SearchPath { keys, len: 1 }
+    }
+
+    fn push(&mut self, key: u64) {
+        self.keys[self.len] = key;
+        self.len += 1;
+    }
+
+    fn pop(&mut self) {
+        self.len = self.len.saturating_sub(1);
+    }
+}
+
+impl std::ops::Deref for SearchPath {
+    type Target = [u64];
+
+    fn deref(&self) -> &Self::Target {
+        &self.keys[..self.len]
+    }
 }
 
 impl Searcher<'_> {
@@ -519,7 +551,9 @@ fn piece_rank(kind: Kind) -> i32 {
 // and the rest, matching the usual TT move -> captures -> killers ->
 // quiets ordering.
 fn order_moves(board: &Board, moves: &mut [Move], killers: &[Option<Move>; 2]) {
-    moves.sort_by_cached_key(|m| -move_score(board, m, killers));
+    // Avoid sort_by_cached_key's temporary index Vec; stability preserves
+    // generation order for equal scores, keeping search results identical.
+    moves.sort_by_key(|m| -move_score(board, m, killers));
 }
 
 // Score a move for ordering. The move must come from the move

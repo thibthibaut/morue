@@ -223,9 +223,9 @@ impl Board {
     }
 
     // Check whether a square is attacked by any piece of the given color.
-    // attackers_to is the single implementation of attack detection
+    // scan_attackers is the single implementation of attack detection
     pub fn is_square_attacked(&self, square: i32, by_color: Color) -> bool {
-        !self.attackers_to(square, by_color).is_empty()
+        self.scan_attackers(square, by_color, |_| true)
     }
 
     // Walk along a ray from `square` and return the first piece
@@ -255,6 +255,21 @@ impl Board {
     // List the squares of the pieces of the given color that attack a square
     pub fn attackers_to(&self, square: i32, by_color: Color) -> Vec<i32> {
         let mut attackers = Vec::new();
+        self.scan_attackers(square, by_color, |s| {
+            attackers.push(s);
+            false
+        });
+        attackers
+    }
+
+    // Visit attackers in list order, stopping early when `visit` returns true.
+    // The boolean search path needs no allocation; list callers collect every hit.
+    fn scan_attackers(
+        &self,
+        square: i32,
+        by_color: Color,
+        mut visit: impl FnMut(i32) -> bool,
+    ) -> bool {
         let file = square % 8;
         let rank = square / 8;
 
@@ -266,8 +281,8 @@ impl Board {
                 if (0..8).contains(&pawn_file) {
                     let s = pawn_rank * 8 + pawn_file;
                     if let Some(p) = self.pieces[s as usize] {
-                        if p.color == by_color && p.kind == Kind::Pawn {
-                            attackers.push(s);
+                        if p.color == by_color && p.kind == Kind::Pawn && visit(s) {
+                            return true;
                         }
                     }
                 }
@@ -290,8 +305,8 @@ impl Board {
             if (0..8).contains(&f) && (0..8).contains(&r) {
                 let s = r * 8 + f;
                 if let Some(p) = self.pieces[s as usize] {
-                    if p.color == by_color && p.kind == Kind::Knight {
-                        attackers.push(s);
+                    if p.color == by_color && p.kind == Kind::Knight && visit(s) {
+                        return true;
                     }
                 }
             }
@@ -308,8 +323,8 @@ impl Board {
                 if (0..8).contains(&f) && (0..8).contains(&r) {
                     let s = r * 8 + f;
                     if let Some(p) = self.pieces[s as usize] {
-                        if p.color == by_color && p.kind == Kind::King {
-                            attackers.push(s);
+                        if p.color == by_color && p.kind == Kind::King && visit(s) {
+                            return true;
                         }
                     }
                 }
@@ -319,20 +334,26 @@ impl Board {
         // Sliding attacks: at most one attacker per ray
         for step in [8, -8, 1, -1] {
             if let Some((s, p)) = self.first_piece_on_ray(square, step) {
-                if p.color == by_color && (p.kind == Kind::Rook || p.kind == Kind::Queen) {
-                    attackers.push(s);
+                if p.color == by_color
+                    && (p.kind == Kind::Rook || p.kind == Kind::Queen)
+                    && visit(s)
+                {
+                    return true;
                 }
             }
         }
         for step in [9, -9, 7, -7] {
             if let Some((s, p)) = self.first_piece_on_ray(square, step) {
-                if p.color == by_color && (p.kind == Kind::Bishop || p.kind == Kind::Queen) {
-                    attackers.push(s);
+                if p.color == by_color
+                    && (p.kind == Kind::Bishop || p.kind == Kind::Queen)
+                    && visit(s)
+                {
+                    return true;
                 }
             }
         }
 
-        attackers
+        false
     }
 
     // Check whether a move is an en passant capture: a pawn moving
